@@ -29,6 +29,7 @@ import com.lagradost.quicknovel.providers.IndoWebNovelProvider
 import com.lagradost.quicknovel.providers.LnoriProvider
 import com.lagradost.quicknovel.providers.KolNovelProvider
 import com.lagradost.quicknovel.providers.LibReadProvider
+import com.lagradost.quicknovel.providers.LightNovelToProvider
 import com.lagradost.quicknovel.providers.LightNovelTranslationsProvider
 import com.lagradost.quicknovel.providers.LnMTLProvider
 import com.lagradost.quicknovel.providers.LuxonScansProvider
@@ -101,6 +102,7 @@ class Apis {
             KolNovelProvider,
             LibReadProvider,
             //LightNovelPubProvider(), // Got cloudflare, but probably bypassable
+            LightNovelToProvider,
             LightNovelTranslationsProvider,
            // LightNovelWorldProvider(), // Replaced with chikari.moe
             LnoriProvider,
