@@ -184,7 +184,6 @@ object FenrirRealProvider : MainAPI() {
     }
 
     override suspend fun loadHtml(url: String): String? {
-        println("url: $url")
         //WebView is mandatory because it uses dynamic cookies for each chapter, which require a real browser environment instead of a plain OkHttp request
         val response = WebViewResolver(selectorToFinish = "div[id^='reader-area-'] > p:nth-child(7)").getHtml(url)
         val chapterHtml = Jsoup.parse(response ?: throw ErrorLoadingException("Can't load chapter"))
