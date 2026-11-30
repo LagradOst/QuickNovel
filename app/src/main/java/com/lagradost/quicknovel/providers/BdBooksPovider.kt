@@ -57,9 +57,13 @@ object BdBooksPovider : MainAPI() {
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val url = "$mainUrl/en/?s=$query"
-        val document = app.get(url).document
-        return emptyList()
+        val url = "$mainUrl/search-suggest?q=${query.replace(" ", "+")}"
+        val res = app.get(url).parsed<SearchRes>()
+        return res.books.map {
+            newSearchResponse(it.title, it.url) {
+                posterUrl = it.cover
+            }
+        }
     }
 
     override suspend fun load(url: String): LoadResponse {
@@ -97,4 +101,13 @@ object BdBooksPovider : MainAPI() {
         contentEl.select("script, style, .ads, .share-buttons, .related-posts, .social-share").remove()
         return contentEl.html()
     }
+
+    data class SearchRes(
+        val books: List<BookInfo>
+    )
+    data class BookInfo(
+        val title: String,
+        val cover: String?,
+        val url: String
+    )
 }
