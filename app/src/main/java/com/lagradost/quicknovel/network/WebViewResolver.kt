@@ -209,7 +209,7 @@ class WebViewResolver(
 
             val ctx = context ?: throw RuntimeException("No base context in WebViewResolver")
             val extraRequestList = mutableListOf<Request>()
-            var fixedRequest: Request? = null
+            var fixedRequest: Request? = request
             var stabilityJob: Job? = null
 
             main {
@@ -259,7 +259,7 @@ class WebViewResolver(
                                 capturedHeaders[runCatching { URI(webViewUrl).host }.getOrNull() ?: ""] = request.requestHeaders
                             }
 
-                            if (webViewUrl.contains(url, ignoreCase = true) || url.contains(webViewUrl, ignoreCase = true)) {
+                            if (webViewUrl.equals(url, ignoreCase = true) || webViewUrl.trimEnd('/') == url.trimEnd('/')) {
                                 fixedRequest = req
                             }
 
@@ -324,15 +324,15 @@ class WebViewResolver(
                                 val escaped = sel.replace("\\", "\\\\").replace("'", "\\'")
                                 view?.evaluateJavascript("""
                                     (function() {
-                                     clearInterval(checkClassInterval);
-                                     var checkClassInterval = setInterval(function() {
+                                     clearInterval(window.checkClassInterval);
+                                     window.checkClassInterval = setInterval(function() {
                                             var el = document.querySelector('$escaped');
                                             if (el) {
-                                                clearInterval(checkClassInterval);
+                                                clearInterval(window.checkClassInterval);
                                                 NativeAndroid.onElementFound(document.body.outerHTML);
                                             }
                                      }, 1000);
-                                     setTimeout(function() { clearInterval(checkClassInterval); }, 30000);
+                                     setTimeout(function() { clearInterval(window.checkClassInterval); }, 30000);
                                  })();
                             """.trimIndent(), null)
                             }
