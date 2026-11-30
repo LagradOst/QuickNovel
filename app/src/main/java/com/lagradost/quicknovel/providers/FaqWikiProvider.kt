@@ -29,7 +29,6 @@ object FaqWikiProvider :  MainAPI() {
     ): HeadMainPageResponse {
         if (page > 1) return HeadMainPageResponse("", emptyList())
         val document = app.get(mainUrl).document
-        println(document)
         val returnValue = document.select("div.plt-page-list > div").mapNotNull { h ->
             val name = h.selectFirst("h3")?.text() ?: return@mapNotNull null
             newSearchResponse(
