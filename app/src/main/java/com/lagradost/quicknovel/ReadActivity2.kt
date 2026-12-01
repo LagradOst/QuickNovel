@@ -13,6 +13,7 @@ import android.graphics.Color
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.speech.tts.Voice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -1062,6 +1063,7 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             addOnScrollListener(object :
                 RecyclerView.OnScrollListener() {
                 var updateFromCode = false
+                var lastProgressUpdateMs = 0L
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                     if (dy != 0 && !updateFromCode) {
                         var rdy = dy
@@ -1102,11 +1104,16 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                             //updateFromCode = true
                             scrollBy(0, delta)
                         }
+                        val now = SystemClock.uptimeMillis()
+                        if (now - lastProgressUpdateMs >= 100L) {
+                            lastProgressUpdateMs = now
+                            onScroll()
+                        }
                     } else {
                         updateFromCode = false
+                        onScroll()
                     }
 
-                    onScroll()
                     super.onScrolled(recyclerView, dx, dy)
 
                     // binding.tmpTtsEnd.fixLine((getBottomY()- remainingBottom) + 7.toPx)
