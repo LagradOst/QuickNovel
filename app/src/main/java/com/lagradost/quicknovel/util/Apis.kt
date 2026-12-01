@@ -15,6 +15,7 @@ import com.lagradost.quicknovel.providers.ArNoProvider
 import com.lagradost.quicknovel.providers.AsianNovelProvider
 import com.lagradost.quicknovel.providers.BdBooksPovider
 import com.lagradost.quicknovel.providers.BrightNovelProvider
+import com.lagradost.quicknovel.providers.CentralNovelProvider
 import com.lagradost.quicknovel.providers.ChikariProvider
 import com.lagradost.quicknovel.providers.DevilNovelsProvider
 import com.lagradost.quicknovel.providers.ChrysanthemumGardenProvider
@@ -85,6 +86,7 @@ class Apis {
             //BestLightNovelProvider(), //dont exist anymore
             BrightNovelProvider,
             BdBooksPovider,
+            CentralNovelProvider,
             ChrysanthemumGardenProvider,
             ChikariProvider,
             //ComrademaoProvider(), // domain sold/down?
