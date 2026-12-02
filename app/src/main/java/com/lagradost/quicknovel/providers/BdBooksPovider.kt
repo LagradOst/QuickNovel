@@ -5,6 +5,7 @@ import com.lagradost.quicknovel.HeadMainPageResponse
 import com.lagradost.quicknovel.LoadResponse
 import com.lagradost.quicknovel.MainAPI
 import com.lagradost.quicknovel.R
+import com.lagradost.quicknovel.ReleaseStatus
 import com.lagradost.quicknovel.SearchResponse
 import com.lagradost.quicknovel.fixUrlNull
 import com.lagradost.quicknovel.newChapterData
@@ -42,7 +43,7 @@ object BdBooksPovider : MainAPI() {
         orderBy: String?,
         tag: String?
     ): HeadMainPageResponse {
-        val url = "$mainUrl/en/$orderBy/?_genres%5B%5D=$tag&_paged=$page/"
+        val url = "$mainUrl/en/$orderBy/?_genres=$tag&_paged=$page"
 
         val document = app.get(url).document
         val novels = document.select("ul.grid-books > li").mapNotNull { book ->
@@ -84,16 +85,13 @@ object BdBooksPovider : MainAPI() {
             this.author = document.selectFirst("p.bkp-byline a")?.text()
             this.tags = document.select("dd.bkp-info__subjects").mapNotNull { a->a.text().takeIf { text-> !text.isBlank() } }
             this.synopsis = document.selectFirst("div.bkp-desc")?.html()
-            setStatus("Completed")
+            this.status = ReleaseStatus.Completed
         }
     }
 
     override suspend fun loadHtml(url: String): String? {
-        println(url)
         val chapterUrl = url.substringBefore("#chapter.")
         val chapterNumber = url.substringAfterLast("/#chapter.")
-        println(chapterUrl)
-        println(chapterNumber)
         val document = app.post(chapterUrl, data = mapOf("go" to "chapter.$chapterNumber")).document
         val contentEl = document.selectFirst("article#chapter")
             ?: return null
