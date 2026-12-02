@@ -62,8 +62,6 @@ class GrdLayoutManager(val context: Context, val spanCoun: Int) : GridLayoutMana
     }
 
     private fun calcOffsetToNextView(direction: Int): Int {
-        println("calc")
-
         val spanCount = this.spanCoun
         val orientation = this.orientation
 

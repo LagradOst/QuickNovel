@@ -104,7 +104,6 @@ object CentralNovelProvider : MainAPI() {
             "action" to "ts_ac_do_search",
             "ts_ac_query" to query
         )).parsed<Series>()
-        println(res)
         return res.series.first().all.map {
             newSearchResponse(it.postTitle, it.postLink){
                 this.posterUrl = it.postImage

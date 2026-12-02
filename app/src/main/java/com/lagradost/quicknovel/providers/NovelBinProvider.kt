@@ -105,9 +105,7 @@ open class NovelBinAPI : AllNovelAPI() {
     ): HeadMainPageResponse {
         val url =
             if (orderBy == "" && tag != "All") "$mainUrl/novelping-genres/$tag?page=$page" else "$mainUrl/sort/hot?page=$page&sort=$orderBy"
-        println(url)
         val document = app.get(url).document
-        println(document)
         return HeadMainPageResponse(
             url,
             list = document.select("div.list>div.row").mapNotNull { element ->
