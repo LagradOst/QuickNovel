@@ -13,10 +13,8 @@ import com.lagradost.quicknovel.newChapterData
 import com.lagradost.quicknovel.newSearchResponse
 import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.setStatus
-import org.json.JSONArray
-import org.json.JSONObject
+import com.lagradost.quicknovel.util.AppUtils.parseJson
 import org.jsoup.nodes.Document
-import org.jsoup.nodes.Element
 
 object LightNovelToProvider : MainAPI() {
     override val name = "LightNovel.to"
@@ -131,14 +129,14 @@ object LightNovelToProvider : MainAPI() {
         return parseNovels(document)
     }
 
-    private fun findLdBook(document: Document): JSONObject? {
+    private fun findLdBook(document: Document): LdBook? {
         for (script in document.select("script[type=application/ld+json]")) {
-            val data = runCatching { JSONObject(script.data()) }.getOrNull() ?: continue
-            val graph = data.optJSONArray("@graph") ?: JSONArray().put(data)
-            for (i in 0 until graph.length()) {
-                val node = graph.optJSONObject(i) ?: continue
-                if (node.optString("@type") == "Book") return node
-            }
+            val text = script.data()
+            val root = runCatching { parseJson<LdRoot>(text) }.getOrNull()
+            root?.graph?.find { it.type == "Book" }?.let { return it }
+
+            val book = runCatching { parseJson<LdBook>(text) }.getOrNull()
+            if (book?.type == "Book") return book
         }
         return null
     }
@@ -149,31 +147,19 @@ object LightNovelToProvider : MainAPI() {
         val document = app.get(novelUrl, headers = baseHeaders).document
         val book = findLdBook(document)
 
-        val title = book?.optString("name")?.takeIf { it.isNotBlank() }
-            ?: document.selectFirst("h1.ln-dtitle")?.text()
-            ?: document.selectFirst("h1")?.text()
-            ?: throw ErrorLoadingException("Invalid name")
-
-        val cover = book?.optString("image")?.takeIf { it.isNotBlank() }
-            ?: document.selectFirst(".ln-dcv img")?.attr("src")
-
-        val tags = book?.optJSONArray("genre")?.let { arr ->
-            (0 until arr.length()).mapNotNull { arr.optString(it).trim().takeIf { g -> g.isNotEmpty() } }
-        }
-
-        val author = book?.optJSONArray("author")?.let { arr ->
-            (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("name")?.trim()?.takeIf { n -> n.isNotEmpty() } }
-                .joinToString(", ").takeIf { it.isNotEmpty() }
-        }
+        val title = book?.name?.takeIf { it.isNotBlank() }
+            ?: document.selectFirst("meta[property='og:title']")?.attr("content")
+            ?: throw ErrorLoadingException("No title found")
 
         val chapters = loadChapters(slug)
 
         return newStreamResponse(title, novelUrl, chapters) {
-            this.posterUrl = fixUrlNull(cover)
-            this.author = author
-            this.synopsis = book?.optString("description")?.trim()?.takeIf { it.isNotEmpty() }
-            this.tags = tags
-            setStatus(book?.optString("creativeWorkStatus"))
+            this.posterUrl = document.selectFirst("meta[property='og:image']")?.attr("content")
+            this.author = book?.author?.mapNotNull { it.name?.trim()?.takeIf { n -> n.isNotEmpty() } }
+                ?.joinToString(", ")?.takeIf { it.isNotBlank() }
+            this.synopsis = document.selectFirst("meta[name='description']")?.attr("content")
+            this.tags = book?.genre?.mapNotNull { it.trim().takeIf { g -> g.isNotEmpty() } }
+            setStatus(book?.creativeWorkStatus)
         }
     }
 
@@ -212,5 +198,21 @@ object LightNovelToProvider : MainAPI() {
         @JsonProperty("number") val number: Double?,
         @JsonProperty("title") val title: String?,
         @JsonProperty("createdAt") val createdAt: String?
+    )
+
+    data class LdRoot(
+        @JsonProperty("@graph") val graph: List<LdBook>?
+    )
+
+    data class LdBook(
+        @JsonProperty("@type") val type: String?,
+        @JsonProperty("name") val name: String?,
+        @JsonProperty("creativeWorkStatus") val creativeWorkStatus: String?,
+        @JsonProperty("genre") val genre: List<String>?,
+        @JsonProperty("author") val author: List<LdAuthor>?
+    )
+
+    data class LdAuthor(
+        @JsonProperty("name") val name: String?
     )
 }
