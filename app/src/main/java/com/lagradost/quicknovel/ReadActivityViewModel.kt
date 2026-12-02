@@ -1734,7 +1734,7 @@ class ReadActivityViewModel : ViewModel() {
         }
     }
 
-    private fun setScrollKeys(scrollIndex: ScrollIndex) {
+    private fun setScrollKeys(scrollIndex: ScrollIndex) = viewModelScope.launch(Dispatchers.IO) {
         setKey(
             EPUB_CURRENT_POSITION_READ_AT,
             "${book.title()}/${scrollIndex.index}",
