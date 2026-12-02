@@ -20,7 +20,7 @@ object FaqWikiProvider :  MainAPI() {
     override val iconId = R.drawable.icon_faqwiki
     override val iconBackgroundId = R.color.black
     override val hasMainPage = true
-
+    override val usesCloudFlareKiller = true
     override suspend fun loadMainPage(
         page: Int,
         mainCategory: String?,
@@ -29,7 +29,6 @@ object FaqWikiProvider :  MainAPI() {
     ): HeadMainPageResponse {
         if (page > 1) return HeadMainPageResponse("", emptyList())
         val document = app.get(mainUrl).document
-
         val returnValue = document.select("div.plt-page-list > div").mapNotNull { h ->
             val name = h.selectFirst("h3")?.text() ?: return@mapNotNull null
             newSearchResponse(
