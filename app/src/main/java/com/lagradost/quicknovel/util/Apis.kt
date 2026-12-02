@@ -13,7 +13,9 @@ import com.lagradost.quicknovel.providers.AllNovelProvider
 import com.lagradost.quicknovel.providers.AnnasArchive
 import com.lagradost.quicknovel.providers.ArNoProvider
 import com.lagradost.quicknovel.providers.AsianNovelProvider
+import com.lagradost.quicknovel.providers.BdBooksPovider
 import com.lagradost.quicknovel.providers.BrightNovelProvider
+import com.lagradost.quicknovel.providers.CentralNovelProvider
 import com.lagradost.quicknovel.providers.ChikariProvider
 import com.lagradost.quicknovel.providers.DevilNovelsProvider
 import com.lagradost.quicknovel.providers.ChrysanthemumGardenProvider
@@ -28,6 +30,7 @@ import com.lagradost.quicknovel.providers.IndoWebNovelProvider
 import com.lagradost.quicknovel.providers.LnoriProvider
 import com.lagradost.quicknovel.providers.KolNovelProvider
 import com.lagradost.quicknovel.providers.LibReadProvider
+import com.lagradost.quicknovel.providers.LightNovelToProvider
 import com.lagradost.quicknovel.providers.LightNovelTranslationsProvider
 import com.lagradost.quicknovel.providers.LnMTLProvider
 import com.lagradost.quicknovel.providers.LuxonScansProvider
@@ -82,6 +85,8 @@ class Apis {
             //AzynovelProvider(), // dont exist anymore
             //BestLightNovelProvider(), //dont exist anymore
             BrightNovelProvider,
+            BdBooksPovider,
+            CentralNovelProvider,
             ChrysanthemumGardenProvider,
             ChikariProvider,
             //ComrademaoProvider(), // domain sold/down?
@@ -99,6 +104,7 @@ class Apis {
             KolNovelProvider,
             LibReadProvider,
             //LightNovelPubProvider(), // Got cloudflare, but probably bypassable
+            LightNovelToProvider,
             LightNovelTranslationsProvider,
            // LightNovelWorldProvider(), // Replaced with chikari.moe
             LnoriProvider,
