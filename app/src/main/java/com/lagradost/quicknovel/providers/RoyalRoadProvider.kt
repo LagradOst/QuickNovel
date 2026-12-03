@@ -10,12 +10,14 @@ import com.lagradost.quicknovel.Score
 import com.lagradost.quicknovel.SearchResponse
 import com.lagradost.quicknovel.SlopStatus
 import com.lagradost.quicknovel.UserReview
+import com.lagradost.quicknovel.mvvm.logError
 import com.lagradost.quicknovel.newChapterData
 import com.lagradost.quicknovel.newReview
 import com.lagradost.quicknovel.newSearchResponse
 import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.setStatus
 import org.jsoup.Jsoup
+import java.io.IOException
 
 object RoyalRoadProvider : MainAPI() {
     override val name = "Royal Road"
@@ -345,7 +347,19 @@ object RoyalRoadProvider : MainAPI() {
     )
 
 
-    suspend fun similar(id: Int) = app.get("$API/fiction/$id/similar").parsed<Array<Similar>>()
+    private suspend fun similar(id: Int): List<Similar> = try {
+        val response = app.get("$API/fiction/$id/similar")
+        response.okhttpResponse.use {
+            if (response.isSuccessful) {
+                response.parsedSafe<Array<Similar>>()?.toList().orEmpty()
+            } else {
+                emptyList()
+            }
+        }
+    } catch (e: IOException) {
+        logError(e)
+        emptyList()
+    }
 
     suspend fun result(id: Int) = app.get("$API/fiction/$id").parsed<ResultRoot>()
 
