@@ -344,30 +344,28 @@ class RegularBook(val data: EpubBook) : AbstractBook() {
     private fun getSpineIndex(res: me.ag2s.epublib.domain.Resource?): Int = spineIndexMap[res] ?: -1
 
     private val allTocReferences: List<TOCReference> = run {
-        val flatTOC = mutableListOf<TOCReference>()
-        fun flatten(refs: List<TOCReference>) {
-            for (ref in refs) {
-                if (getSpineIndex(ref.resource) == -1) continue
 
+        fun flattenTOC(refs: List<TOCReference>): List<TOCReference> {
+            return refs.flatMap { ref ->
                 val children = ref.children
-                if (!children.isNullOrEmpty()) {
-                    val childResources = children.mapNotNull { it.resource }.toSet()
-                    if (ref.resource == null || !childResources.contains(ref.resource)) {
-                        flatTOC.add(ref)
-                    }
-                    flatten(children)
+                if (children.isNullOrEmpty()) {
+                    if(ref.resource != null) listOf(ref) else emptyList()
                 } else {
-                    flatTOC.add(ref)
+                    val childResources = children.mapNotNull { it.resource }.toSet()
+                    buildList {
+                        if (ref.resource != null && !childResources.contains(ref.resource)) {
+                            add(ref)
+                        }
+                        addAll(flattenTOC(children))
+                    }
                 }
             }
         }
-        flatten(data.tableOfContents.tocReferences)
 
-        val distinctTOC = flatTOC.distinctBy { getSpineIndex(it.resource) }
-            .sortedBy { getSpineIndex(it.resource) }
+        val rawTOC = flattenTOC(data.tableOfContents.tocReferences).distinctBy { it.resource }
 
         //this is to corrupted epubs
-        if (distinctTOC.size <= 1) {
+        if (rawTOC.size <= 1) {
             data.spine.spineReferences
                 .filter { it.isLinear }
                 .mapIndexed { index, spineRef ->
@@ -376,22 +374,32 @@ class RegularBook(val data: EpubBook) : AbstractBook() {
                 }
         } else {
             val titleCounts = mutableMapOf<String, Int>()
+            val indexedItems = rawTOC.filter { getSpineIndex(it.resource) != -1 }
+                .sortedBy { getSpineIndex(it.resource) }
+                .iterator()
+
+            val normalizedTOC = rawTOC.mapIndexed { index, item ->
+                //This is to position the TOC correctly while respecting the spinner
+                //If it exists in the TOC but not in the spinner, preserve its position in the TOC
+                val ref = if (getSpineIndex(item.resource) == -1) item else indexedItems.next()
+
+                //Make each title unique to avoid problems
+                val rawTitle = ref.title ?: "Chapter ${index + 1}"
+                val count = (titleCounts[rawTitle] ?: 0) + 1
+                titleCounts[rawTitle] = count
+                if (count == 1) ref
+                else TOCReference(rawTitle + "\u200B".repeat(count), ref.resource, ref.fragmentId, ref.children)
+            }
+
             buildList {
-                val firstSpineIdx = getSpineIndex(distinctTOC.firstOrNull()?.resource)
+                val firstSpineIdx = getSpineIndex(normalizedTOC.firstOrNull()?.resource)
                 // Some EPUBs, such as light novel EPUBs, have introductory images that aren't included in the TOC
                 if (firstSpineIdx > 0) {
                     data.spine.getResource(0)?.let { firstSpineRes ->
                         add(TOCReference(data.title ?: "Cover", firstSpineRes))
                     }
                 }
-                addAll(distinctTOC)
-            }.map { ref -> // Make each chapter title unique
-                val rawTitle = ref.title ?: "Chapter"
-                val count = (titleCounts[rawTitle] ?: 0) + 1
-                titleCounts[rawTitle] = count
-                if (count > 1) TOCReference(rawTitle + "\u200B".repeat(count), ref.resource, ref.fragmentId, ref.children)
-                else ref
-
+                addAll(normalizedTOC)
             }
         }
     }
@@ -460,10 +468,15 @@ class RegularBook(val data: EpubBook) : AbstractBook() {
         val endIdx = data.spine.getResourceIndex(end)
         val builder = StringBuilder()
 
-        val indices = if (endIdx != -1 && endIdx > startIdx) { //Normal epubs
-            startIdx until endIdx
-        } else if (startIdx != -1) { //when TOC order is different from Spine
-            startIdx until (startIdx + 1)
+        val indices = if (startIdx != -1) {
+            val actualEndIdx = if (endIdx != -1 && endIdx > startIdx) {
+                endIdx
+            } else if (index == allTocReferences.size - 1) {
+                data.spine.spineReferences.size
+            } else {
+                startIdx + 1
+            }
+            startIdx until actualEndIdx
         } else {
             IntRange.EMPTY
         }
