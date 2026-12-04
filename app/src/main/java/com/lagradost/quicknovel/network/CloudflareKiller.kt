@@ -18,8 +18,9 @@ import org.jsoup.Jsoup
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Interceptor designed to bypass Cloudflare and Turnstile protections.
- * It detects challenges and uses a hidden WebView to solve them and capture the resulting session (cookies + headers).
+ * Interceptor designed to bypass Cloudflare, Turnstile, and custom anti-bot/captcha protections.
+ * It detects challenges and uses a hidden WebView to solve Cloudflare challenges and capture the
+ * resulting session (cookies + headers), falling back to an interactive WebView dialog for custom captchas.
  */
 @AnyThread
 class CloudflareKiller : Interceptor {
@@ -45,7 +46,7 @@ class CloudflareKiller : Interceptor {
 
         val selectorToWait = request.header(CommonHeaders.cloudflareKillerWaitSelectorHeader)
         val scriptToWait = request.header(CommonHeaders.cloudflareKillerWaitScriptHeader)
-        
+
         val session = getSession(host, url)
         var initialCookies = session.cookies
         var initialHeaders = session.headers
@@ -55,10 +56,13 @@ class CloudflareKiller : Interceptor {
             .removeHeader(CommonHeaders.cloudflareKillerWaitScriptHeader)
             .build()
 
-
+        var isCustomCaptcha = false
         runCatching {
             val response = proceed(cleanRequest, initialCookies, initialHeaders)
-            if (!looksLikeCloudflareChallenge(response, selectorToWait)) return@runBlocking response
+            isCustomCaptcha = looksLikeCustomCaptcha(response)
+            if (!isCustomCaptcha && !looksLikeCloudflareChallenge(response, selectorToWait)) {
+                return@runBlocking response
+            }
             response.close()
         }
 
@@ -74,16 +78,58 @@ class CloudflareKiller : Interceptor {
             if (!initialCookies.isEmpty()) {
                 runCatching {
                     val response = proceed(cleanRequest, initialCookies, initialHeaders)
-                    if (!looksLikeCloudflareChallenge(response, selectorToWait)) return@runBlocking response
+                    isCustomCaptcha = looksLikeCustomCaptcha(response)
+                    if (!isCustomCaptcha && !looksLikeCloudflareChallenge(response, selectorToWait)) {
+                        return@runBlocking response
+                    }
                     response.close()
                 }
                 clearCookiesForHost(request.url)
                 savedSessions.remove(host)
             }
 
+            if (isCustomCaptcha) {
+                Log.d(TAG, "Resolving custom captcha interactively for $host...")
+                return@runBlocking bypassInteractively(cleanRequest)
+            }
+
             Log.d(TAG, "Resolving Cloudflare for $host...")
-            return@runBlocking bypassCloudflare(cleanRequest, selectorToWait, scriptToWait)
+            val cfResponse = bypassCloudflare(cleanRequest, selectorToWait, scriptToWait)
+            if (looksLikeCustomCaptcha(cfResponse)) {
+                cfResponse.close()
+                Log.d(TAG, "Cloudflare cleared, resolving follow-up custom captcha for $host...")
+                return@runBlocking bypassInteractively(cleanRequest)
+            }
+            return@runBlocking cfResponse
         }
+    }
+
+    private fun looksLikeCustomCaptcha(response: Response): Boolean {
+        val bodySample = runCatching {
+            response.peekBody(1024 * 16).string().lowercase()
+        }.getOrDefault("")
+        return containsCustomCaptchaMarker(bodySample)
+    }
+
+    private fun containsCustomCaptchaMarker(lowerHtml: String): Boolean {
+        return lowerHtml.contains("id=\"vb-challenge-form\"") ||
+                lowerHtml.contains("id='vb-challenge-form'") ||
+                lowerHtml.contains("name=\"vb_challenge\"") ||
+                lowerHtml.contains("name='vb_challenge'") ||
+                // visible text of the image captcha, in case the form markup changes
+                lowerHtml.contains("click on the similar image")
+    }
+
+    private fun isChallengeHtml(html: String): Boolean {
+        val lower = html.lowercase()
+        return containsCustomCaptchaMarker(lower) ||
+                lower.contains("cf-browser-verification") ||
+                lower.contains("checking your browser") ||
+                lower.contains("just a moment") ||
+                lower.contains("cf-challenge-running") ||
+                lower.contains("id=\"challenge-form\"") ||
+                lower.contains("id='challenge-form'") ||
+                lower.contains("one moment...")
     }
 
     private fun looksLikeCloudflareChallenge(response: Response, selectorToWait: String? = null): Boolean {
@@ -196,5 +242,27 @@ class CloudflareKiller : Interceptor {
         savedSessions[host] = HostSession(cookies, headers)
 
         return app.baseClient.newCall(resolvedRequest).await()
+    }
+
+    /** Opens an interactive WebView dialog for custom captchas and caches the resulting HostSession */
+    private suspend fun bypassInteractively(request: Request): Response {
+        val url = request.url.toString()
+        val host = request.url.host
+
+        Log.d(TAG, "Opening interactive webview for ${request.url}")
+        CaptchaWebViewDialog.resolve(
+            url = url,
+            referer = request.header("Referer"),
+        ) { html, pageUrl ->
+            pageUrl.startsWith("http") && html.length > 500 && !isChallengeHtml(html)
+        }
+
+        val cookies = getAllCookiesForUrl(url)
+        val headers = WebViewResolver.capturedHeaders[host] ?: emptyMap()
+        if (cookies.isNotEmpty() || headers.isNotEmpty()) {
+            savedSessions[host] = HostSession(cookies, headers)
+        }
+
+        return proceed(request, cookies, headers)
     }
 }
