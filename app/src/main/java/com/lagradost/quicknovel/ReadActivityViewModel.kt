@@ -448,51 +448,33 @@ class RegularBook(val data: EpubBook) : AbstractBook() {
     }
 
     override suspend fun getChapterData(index: Int, reload: Boolean): String {
-        val start = allTocReferences[index].resource
-        val startIdx = data.spine.getResourceIndex(start)
-
-        val end = allTocReferences.getOrNull(index + 1)?.resource
-        val endIdx = data.spine.getResourceIndex(end)
+        val startRes = allTocReferences[index].resource
         val builder = StringBuilder()
 
-        val indices = if (startIdx != -1) {
-            val actualEndIdx = if (endIdx != -1 && endIdx > startIdx) {
-                endIdx
-            } else if (index == allTocReferences.size - 1) {
-                data.spine.spineReferences.size
-            } else {
-                startIdx + 1
+        if (startRes != null) {
+            val startIdx = data.spine.getResourceIndex(startRes)
+            if (startIdx != -1) {
+                val tocResources = allTocReferences.mapNotNull { it.resource }.toSet()
+
+                for (i in startIdx until data.spine.spineReferences.size) {
+                    val ref = data.spine.spineReferences[i]
+                    if (!ref.isLinear && i != startIdx) continue
+
+                    val res = ref.resource
+                    if (i != startIdx && tocResources.contains(res)) break
+
+                    val html = res.reader.readText()
+                    val doc = Jsoup.parse(html)
+                    val basePath = res.href.substringBeforeLast("/", "")
+                    builder.append(processResourceHtml(doc, basePath))
+                }
             }
-            startIdx until actualEndIdx
-        } else {
-            IntRange.EMPTY
-        }
 
-        for (i in indices) {
-            try {
-                val ref = data.spine.spineReferences[i]
-
-                // I have no idea, but nonlinear = stop?
-                if (!ref.isLinear && i != startIdx) continue
-
-                val html = ref.resource.reader.readText()
+            if (builder.isEmpty()) {
+                val html = startRes.reader.readText()
                 val doc = Jsoup.parse(html)
-                val basePath = ref.resource.href.substringBeforeLast("/", "")
+                val basePath = startRes.href.substringBeforeLast("/", "")
                 builder.append(processResourceHtml(doc, basePath))
-            } catch (t: Throwable) {
-                logError(t)
-            }
-        }
-
-        //For corrupted EPUBs where the TOC contains orphaned resources.
-        if (builder.isEmpty() && start != null) {
-            try {
-                val html = start.reader.readText()
-                val doc = Jsoup.parse(html)
-                val basePath = start.href.substringBeforeLast("/", "")
-                builder.append(processResourceHtml(doc, basePath))
-            } catch (t: Throwable) {
-                logError(t)
             }
         }
         return builder.toString()
