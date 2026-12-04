@@ -337,12 +337,6 @@ class QuickBook(val data: QuickStreamData) : AbstractBook() {
 class RegularBook(val data: EpubBook) : AbstractBook() {
     override val id: Int = BookReader.getId(data)
     override val offset: Int = BookReader.getOffset(data)
-
-    private val spineIndexMap: Map<me.ag2s.epublib.domain.Resource?, Int> =
-        data.spine.spineReferences.mapIndexed { index, ref -> ref.resource to index }.toMap()
-
-    private fun getSpineIndex(res: me.ag2s.epublib.domain.Resource?): Int = spineIndexMap[res] ?: -1
-
     private val allTocReferences: List<TOCReference> = run {
 
         fun flattenTOC(refs: List<TOCReference>): List<TOCReference> {
@@ -362,7 +356,7 @@ class RegularBook(val data: EpubBook) : AbstractBook() {
             }
         }
 
-        val rawTOC = flattenTOC(data.tableOfContents.tocReferences).distinctBy { it.resource }
+        val rawTOC = flattenTOC(data.tableOfContents.tocReferences)
 
         //this is to corrupted epubs
         if (rawTOC.size <= 1) {
@@ -374,15 +368,8 @@ class RegularBook(val data: EpubBook) : AbstractBook() {
                 }
         } else {
             val titleCounts = mutableMapOf<String, Int>()
-            val indexedItems = rawTOC.filter { getSpineIndex(it.resource) != -1 }
-                .sortedBy { getSpineIndex(it.resource) }
-                .iterator()
 
-            val normalizedTOC = rawTOC.mapIndexed { index, item ->
-                //This is to position the TOC correctly while respecting the spinner
-                //If it exists in the TOC but not in the spinner, preserve its position in the TOC
-                val ref = if (getSpineIndex(item.resource) == -1) item else indexedItems.next()
-
+            val normalizedTOC = rawTOC.mapIndexed { index, ref ->
                 //Make each title unique to avoid problems
                 val rawTitle = ref.title ?: "Chapter ${index + 1}"
                 val count = (titleCounts[rawTitle] ?: 0) + 1
@@ -392,7 +379,7 @@ class RegularBook(val data: EpubBook) : AbstractBook() {
             }
 
             buildList {
-                val firstSpineIdx = getSpineIndex(normalizedTOC.firstOrNull()?.resource)
+                val firstSpineIdx = data.spine.getResourceIndex(normalizedTOC.firstOrNull()?.resource)
                 // Some EPUBs, such as light novel EPUBs, have introductory images that aren't included in the TOC
                 if (firstSpineIdx > 0) {
                     data.spine.getResource(0)?.let { firstSpineRes ->
