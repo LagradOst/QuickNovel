@@ -10,6 +10,7 @@ import com.lagradost.quicknovel.Score
 import com.lagradost.quicknovel.SearchResponse
 import com.lagradost.quicknovel.SlopStatus
 import com.lagradost.quicknovel.UserReview
+import com.lagradost.quicknovel.mvvm.safeAsync
 import com.lagradost.quicknovel.newChapterData
 import com.lagradost.quicknovel.newReview
 import com.lagradost.quicknovel.newSearchResponse
@@ -345,7 +346,9 @@ object RoyalRoadProvider : MainAPI() {
     )
 
 
-    suspend fun similar(id: Int) = app.get("$API/fiction/$id/similar").parsed<Array<Similar>>()
+    suspend fun similar(id: Int) = safeAsync {
+        app.get("$API/fiction/$id/similar").parsedSafe<Array<Similar>>()
+    } ?: arrayOf()
 
     suspend fun result(id: Int) = app.get("$API/fiction/$id").parsed<ResultRoot>()
 
