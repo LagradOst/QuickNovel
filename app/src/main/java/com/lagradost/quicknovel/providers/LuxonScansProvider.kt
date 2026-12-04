@@ -13,6 +13,7 @@ import com.lagradost.quicknovel.newChapterData
 import com.lagradost.quicknovel.newSearchResponse
 import com.lagradost.quicknovel.newStreamResponse
 import org.jsoup.nodes.Document
+import kotlin.time.Duration.Companion.minutes
 
 object LuxonScansProvider : MainAPI() {
     override val name = "Luxon Scan"
@@ -91,7 +92,7 @@ object LuxonScansProvider : MainAPI() {
         val url =
             "$mainUrl/$order/page/$page/${if (orderBy == "") "" else "?m_orderby=$orderBy"}"
 
-        val document = app.get(url).document
+        val document = app.get(url, timeout = 1 * 10000).document
 
         val returnValue = document.select("div.page-item-detail").mapNotNull { h ->
             val name = h.selectFirst("h3")?.text() ?: return@mapNotNull null
@@ -108,7 +109,7 @@ object LuxonScansProvider : MainAPI() {
 
 
     override suspend fun load(url: String): LoadResponse {
-        val document = app.get(url).document
+        val document = app.get(url, timeout = 1 * 10000).document
         val title =
             document.selectFirst("h1")?.text() ?: throw ErrorLoadingException("Invalid Name")
         val chapters = document.select("div.lunox-chapters-container > div > a:not(.premium)")
@@ -163,7 +164,7 @@ object LuxonScansProvider : MainAPI() {
     }
 
     override suspend fun loadHtml(url: String): String? {
-        val document = app.get(url).document
+        val document = app.get(url, timeout = 1 * 10000).document
         val res = document.selectFirst("div.text-left")
         return res?.html()
     }
@@ -172,7 +173,8 @@ object LuxonScansProvider : MainAPI() {
         val document = app.get(
             "$mainUrl/?s=${
                 Uri.encode(query.trim()).replace("%20", "+")
-            }&post_type=wp-manga"
+            }&post_type=wp-manga",
+            timeout = 1 * 10000
         ).document
         return document.select("div.page-item-detail").mapNotNull { h ->
             val name = h.selectFirst("h3")?.text() ?: return@mapNotNull null
