@@ -22,7 +22,7 @@ object LuxonScansProvider : MainAPI() {
     override val iconBackgroundId = R.color.black
     override val hasMainPage = true
     override val rateLimitTime = 800L
-
+    private const val TIMEOUT = 60000L // one minute
 
     override val tags = listOf(
         "All" to "",
@@ -92,7 +92,7 @@ object LuxonScansProvider : MainAPI() {
         val url =
             "$mainUrl/$order/page/$page/${if (orderBy == "") "" else "?m_orderby=$orderBy"}"
 
-        val document = app.get(url, timeout = 1 * 10000).document
+        val document = app.get(url, timeout = TIMEOUT).document
 
         val returnValue = document.select("div.page-item-detail").mapNotNull { h ->
             val name = h.selectFirst("h3")?.text() ?: return@mapNotNull null
@@ -109,7 +109,7 @@ object LuxonScansProvider : MainAPI() {
 
 
     override suspend fun load(url: String): LoadResponse {
-        val document = app.get(url, timeout = 1 * 10000).document
+        val document = app.get(url, timeout = TIMEOUT).document
         val title =
             document.selectFirst("h1")?.text() ?: throw ErrorLoadingException("Invalid Name")
         val chapters = document.select("div.lunox-chapters-container > div > a:not(.premium)")
@@ -164,7 +164,7 @@ object LuxonScansProvider : MainAPI() {
     }
 
     override suspend fun loadHtml(url: String): String? {
-        val document = app.get(url, timeout = 1 * 10000).document
+        val document = app.get(url, timeout = TIMEOUT).document
         val res = document.selectFirst("div.text-left")
         return res?.html()
     }
@@ -174,7 +174,7 @@ object LuxonScansProvider : MainAPI() {
             "$mainUrl/?s=${
                 Uri.encode(query.trim()).replace("%20", "+")
             }&post_type=wp-manga",
-            timeout = 1 * 10000
+            timeout = TIMEOUT
         ).document
         return document.select("div.page-item-detail").mapNotNull { h ->
             val name = h.selectFirst("h3")?.text() ?: return@mapNotNull null
