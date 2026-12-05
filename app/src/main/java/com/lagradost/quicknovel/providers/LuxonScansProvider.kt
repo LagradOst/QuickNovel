@@ -13,7 +13,6 @@ import com.lagradost.quicknovel.newChapterData
 import com.lagradost.quicknovel.newSearchResponse
 import com.lagradost.quicknovel.newStreamResponse
 import org.jsoup.nodes.Document
-import kotlin.time.Duration.Companion.minutes
 
 object LuxonScansProvider : MainAPI() {
     override val name = "Luxon Scan"
