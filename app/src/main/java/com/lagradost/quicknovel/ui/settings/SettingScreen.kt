@@ -62,6 +62,7 @@ import com.lagradost.quicknovel.FileHelper
 import com.lagradost.quicknovel.FileStorage
 import com.lagradost.quicknovel.update.GithubScreen
 import com.lagradost.quicknovel.R
+import com.lagradost.quicknovel.downloader.BookLimiter
 import com.lagradost.quicknovel.mvvm.logError
 import com.lagradost.quicknovel.ui.txt
 import com.lagradost.quicknovel.util.Apis.Companion.apis
@@ -201,7 +202,7 @@ object SettingScreen : SearchableSettings {
                         preference = settings.provider.searchLangList,
                         entries = apis.map { api ->
                             val lang = api.lang
-                            val langName = SubtitleHelper.fromTwoLettersToLanguage(lang)!!
+                            val langName = SubtitleHelper.fromTwoLettersToLanguage(lang) ?: "Unknown"
                             lang to langName
                         }.sortedBy { it.second.lowercase() }.map { (code, name) ->
                             val flag = SubtitleHelper.getFlagFromIso(code) ?: "🌐"
@@ -379,6 +380,16 @@ object SettingScreen : SearchableSettings {
                         ),
                     ),*/
                     downloads,
+                    Preference.PreferenceItem.SliderPreference(
+                        preference = settings.downloads.maxConcurrentDownloads,
+                        title = stringResource(R.string.max_concurrent_downloads),
+                        icon = painterResource(R.drawable.arrow_or_edge),
+                        valueRange = 1..30,
+                        onValueChanged = { newCapacity ->
+                            BookLimiter.changeCapacity(newCapacity)
+                            return@SliderPreference true
+                        }
+                    )
                 )
             ),
             Preference.PreferenceGroup(

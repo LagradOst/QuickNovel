@@ -343,4 +343,5 @@
     <string name="apk_installer_legacy">Legacy</string>
     <string name="apk_installer_package_installer">PackageInstaller</string>
     <string name="spoilers">Spoilers</string>
+    <string name="max_concurrent_downloads">Max parallel downloads</string>
 </resources>

@@ -5,10 +5,10 @@ import android.net.Uri
 import androidx.annotation.WorkerThread
 import androidx.compose.runtime.Immutable
 import com.anggrayudi.storage.StorageFile
+import com.lagradost.cloudstream4.AppSettings
 import com.lagradost.quicknovel.APIRepository
 import com.lagradost.quicknovel.BaseApplication
 import com.lagradost.quicknovel.BaseApplication.Companion.getKey
-import com.lagradost.quicknovel.BaseApplication.Companion.removeKey
 import com.lagradost.quicknovel.BaseApplication.Companion.setKey
 import com.lagradost.quicknovel.BookDownloader2.LOCAL_EPUB_MIN_SIZE
 import com.lagradost.quicknovel.DOWNLOAD_FOLDER
@@ -50,9 +50,13 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -61,8 +65,14 @@ import me.ag2s.epublib.util.zip.AndroidZipFile
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.BitSet
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.contracts.ExperimentalContracts
+import kotlin.contracts.InvocationKind
+import kotlin.contracts.contract
+import kotlin.random.Random
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeSource
 
 enum class BookAction {
@@ -121,6 +131,7 @@ data class BookHandle(
     val created: Long = System.currentTimeMillis(),
 ) {
     companion object {
+
         fun from(context: Context, response: ImmutableSearchResponse, id: Int) =
             BookHandle(
                 /** Always create a new channel to avoid old messages */
@@ -188,6 +199,118 @@ data class BookRefreshListPayload(
 
 fun BitSet.copy(): BitSet {
     return this.clone() as BitSet
+}
+
+/**
+ * This acts as a global lock on the downloads, to prevent OOM or similar crashes, this is done
+ * on a download when it starts! Even if a download is "paused" is counts to this total!
+ *
+ * This lock is nice, as it allows for runtime change of the capacity without shrinking,
+ * and also allows the user to cancel the download if it waits a while.
+ *
+ * Moreover, this uses receive to wait for any notification,
+ * and wakes up every min to check just in case, so it should be very light on CPU and MEM.
+ * */
+object BookLimiter {
+    /**
+     * We use a weak counter for size + capacity, as that allows for runtime modifications
+     * and size > capacity compared to a semaphore
+     * */
+    private val concurrentCapacity: AtomicInteger = AtomicInteger(0)
+    private val concurrentProcesses: AtomicInteger = AtomicInteger(0)
+    private val notifyChanges = Channel<Unit>(
+        capacity = 0,
+        onBufferOverflow = BufferOverflow.DROP_LATEST
+    )
+
+    fun changeCapacity(capacity: Int) {
+        if (capacity == concurrentCapacity.getAndSet(capacity)) {
+            return
+        }
+        concurrentCapacity.set(capacity)
+        /**
+         * Notify all, we do not really care if we wake up too many here,
+         * as tryAcquire will handle it
+         * */
+        (0 until capacity).forEach { _ ->
+            notifyChanges.trySend(Unit)
+        }
+    }
+
+    private fun tryAcquire(): Boolean {
+        while (true) {
+            val current = concurrentProcesses.get()
+            val capacity = concurrentCapacity.get()
+            if (current >= capacity) {
+                return false
+            }
+            if (!concurrentProcesses.compareAndSet(current, current + 1)) {
+                continue
+            }
+            break
+        }
+        return true
+    }
+
+    private fun release() {
+        concurrentProcesses.decrementAndGet()
+        notifyChanges.trySend(Unit)
+    }
+
+    /**
+     * Returns true if we have stopped before invoking the function
+     * */
+    @OptIn(ExperimentalContracts::class)
+    suspend fun limitDownloads(handle: BookHandle, lambda: suspend () -> Unit): Boolean {
+        contract {
+            callsInPlace(lambda, InvocationKind.AT_MOST_ONCE)
+        }
+
+        /** Use this as notifyChanges as a condition variable to allow for instant user cancel */
+        while (!tryAcquire()) {
+            val shouldReturn = coroutineScope {
+                select {
+                    notifyChanges.onReceiveCatching { false }
+                    async {
+                        return@async waitForAction(
+                            handle = handle,
+                            /**
+                             * We can set this to infinity, however to make sure nothing weird
+                             * happens, we use a 1min delay
+                             *
+                             * To avoid everyone waking up at the same time,
+                             * we do some random distribution
+                             * */
+                            timeout = 1.minutes + Random.nextInt(5000).milliseconds
+                        )
+                    }.onAwait { it }
+                }.also {
+                    coroutineContext.cancelChildren()
+                }
+            }
+            if (shouldReturn) {
+                /** User cancel */
+                return true
+            } else {
+                /** Retry */
+                continue
+            }
+        }
+
+        try {
+            /**
+             * We need to actually check this, because the user might have paused,
+             * but the function was cancelled
+             * */
+            if(waitForAction(handle)) {
+                return true
+            }
+            lambda()
+        } finally {
+            release()
+        }
+        return false
+    }
 }
 
 /**
@@ -491,7 +614,10 @@ object BookDownloader {
                     id = activeStatus.id,
                     notify = false
                 )
-                runDownload(status = activeStatus, bookPackage = bookPackage, context = context)
+                BookLimiter.changeCapacity(AppSettings(context).downloads.maxConcurrentDownloads.get())
+                BookLimiter.limitDownloads(handle) {
+                    runDownload(status = activeStatus, bookPackage = bookPackage, context = context)
+                }
             } catch (error: Throwable) {
                 logError(error)
                 BookState.setError(id, error)
