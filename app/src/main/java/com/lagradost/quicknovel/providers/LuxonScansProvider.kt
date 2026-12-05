@@ -22,7 +22,7 @@ object LuxonScansProvider : MainAPI() {
     override val iconBackgroundId = R.color.black
     override val hasMainPage = true
     override val rateLimitTime = 800L
-    private const val TIMEOUT = 60000L // one minute
+    private const val TIMEOUT = 120L // two minutes
 
     override val tags = listOf(
         "All" to "",
