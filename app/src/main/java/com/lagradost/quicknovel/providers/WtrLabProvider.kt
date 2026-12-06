@@ -35,7 +35,6 @@ object WtrLabProvider : MainAPI() {
     override val hasMainPage = true
     override val usesCloudFlareKiller = true
     override val hasReviews = true
-    override val rateLimitTime = 1000L
     override val mainCategories = listOf(
         "All" to "all",
         "Ongoing" to "ongoing",
