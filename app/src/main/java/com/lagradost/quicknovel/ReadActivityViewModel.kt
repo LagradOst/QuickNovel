@@ -337,37 +337,29 @@ class QuickBook(val data: QuickStreamData) : AbstractBook() {
 class RegularBook(val data: EpubBook) : AbstractBook() {
     override val id: Int = BookReader.getId(data)
     override val offset: Int = BookReader.getOffset(data)
-
-    private val spineIndexMap: Map<me.ag2s.epublib.domain.Resource?, Int> =
-        data.spine.spineReferences.mapIndexed { index, ref -> ref.resource to index }.toMap()
-
-    private fun getSpineIndex(res: me.ag2s.epublib.domain.Resource?): Int = spineIndexMap[res] ?: -1
-
     private val allTocReferences: List<TOCReference> = run {
-        val flatTOC = mutableListOf<TOCReference>()
-        fun flatten(refs: List<TOCReference>) {
-            for (ref in refs) {
-                if (getSpineIndex(ref.resource) == -1) continue
 
+        fun flattenTOC(refs: List<TOCReference>): List<TOCReference> {
+            return refs.flatMap { ref ->
                 val children = ref.children
-                if (!children.isNullOrEmpty()) {
-                    val childResources = children.mapNotNull { it.resource }.toSet()
-                    if (ref.resource == null || !childResources.contains(ref.resource)) {
-                        flatTOC.add(ref)
-                    }
-                    flatten(children)
+                if (children.isNullOrEmpty()) {
+                    if(ref.resource != null) listOf(ref) else emptyList()
                 } else {
-                    flatTOC.add(ref)
+                    val childResources = children.mapNotNull { it.resource }.toSet()
+                    buildList {
+                        if (ref.resource != null && !childResources.contains(ref.resource)) {
+                            add(ref)
+                        }
+                        addAll(flattenTOC(children))
+                    }
                 }
             }
         }
-        flatten(data.tableOfContents.tocReferences)
 
-        val distinctTOC = flatTOC.distinctBy { getSpineIndex(it.resource) }
-            .sortedBy { getSpineIndex(it.resource) }
+        val rawTOC = flattenTOC(data.tableOfContents.tocReferences)
 
         //this is to corrupted epubs
-        if (distinctTOC.size <= 1) {
+        if (rawTOC.size <= 1) {
             data.spine.spineReferences
                 .filter { it.isLinear }
                 .mapIndexed { index, spineRef ->
@@ -376,22 +368,25 @@ class RegularBook(val data: EpubBook) : AbstractBook() {
                 }
         } else {
             val titleCounts = mutableMapOf<String, Int>()
+
+            val normalizedTOC = rawTOC.mapIndexed { index, ref ->
+                //Make each title unique to avoid problems
+                val rawTitle = ref.title ?: "Chapter ${index + 1}"
+                val count = (titleCounts[rawTitle] ?: 0) + 1
+                titleCounts[rawTitle] = count
+                if (count == 1) ref
+                else TOCReference(rawTitle + "\u200B".repeat(count), ref.resource, ref.fragmentId, ref.children)
+            }
+
             buildList {
-                val firstSpineIdx = getSpineIndex(distinctTOC.firstOrNull()?.resource)
+                val firstSpineIdx = data.spine.getResourceIndex(normalizedTOC.firstOrNull()?.resource)
                 // Some EPUBs, such as light novel EPUBs, have introductory images that aren't included in the TOC
                 if (firstSpineIdx > 0) {
                     data.spine.getResource(0)?.let { firstSpineRes ->
                         add(TOCReference(data.title ?: "Cover", firstSpineRes))
                     }
                 }
-                addAll(distinctTOC)
-            }.map { ref -> // Make each chapter title unique
-                val rawTitle = ref.title ?: "Chapter"
-                val count = (titleCounts[rawTitle] ?: 0) + 1
-                titleCounts[rawTitle] = count
-                if (count > 1) TOCReference(rawTitle + "\u200B".repeat(count), ref.resource, ref.fragmentId, ref.children)
-                else ref
-
+                addAll(normalizedTOC)
             }
         }
     }
@@ -453,46 +448,33 @@ class RegularBook(val data: EpubBook) : AbstractBook() {
     }
 
     override suspend fun getChapterData(index: Int, reload: Boolean): String {
-        val start = allTocReferences[index].resource
-        val startIdx = data.spine.getResourceIndex(start)
-
-        val end = allTocReferences.getOrNull(index + 1)?.resource
-        val endIdx = data.spine.getResourceIndex(end)
+        val startRes = allTocReferences[index].resource
         val builder = StringBuilder()
 
-        val indices = if (endIdx != -1 && endIdx > startIdx) { //Normal epubs
-            startIdx until endIdx
-        } else if (startIdx != -1) { //when TOC order is different from Spine
-            startIdx until (startIdx + 1)
-        } else {
-            IntRange.EMPTY
-        }
+        if (startRes != null) {
+            val startIdx = data.spine.getResourceIndex(startRes)
+            if (startIdx != -1) {
+                val tocResources = allTocReferences.mapNotNull { it.resource }.toSet()
 
-        for (i in indices) {
-            try {
-                val ref = data.spine.spineReferences[i]
+                for (i in startIdx until data.spine.spineReferences.size) {
+                    val ref = data.spine.spineReferences[i]
+                    if (!ref.isLinear && i != startIdx) continue
 
-                // I have no idea, but nonlinear = stop?
-                if (!ref.isLinear && i != startIdx) continue
+                    val res = ref.resource
+                    if (i != startIdx && tocResources.contains(res)) break
 
-                val html = ref.resource.reader.readText()
-                val doc = Jsoup.parse(html)
-                val basePath = ref.resource.href.substringBeforeLast("/", "")
-                builder.append(processResourceHtml(doc, basePath))
-            } catch (t: Throwable) {
-                logError(t)
+                    val html = res.reader.readText()
+                    val doc = Jsoup.parse(html)
+                    val basePath = res.href.substringBeforeLast("/", "")
+                    builder.append(processResourceHtml(doc, basePath))
+                }
             }
-        }
 
-        //For corrupted EPUBs where the TOC contains orphaned resources.
-        if (builder.isEmpty() && start != null) {
-            try {
-                val html = start.reader.readText()
+            if (builder.isEmpty()) {
+                val html = startRes.reader.readText()
                 val doc = Jsoup.parse(html)
-                val basePath = start.href.substringBeforeLast("/", "")
+                val basePath = startRes.href.substringBeforeLast("/", "")
                 builder.append(processResourceHtml(doc, basePath))
-            } catch (t: Throwable) {
-                logError(t)
             }
         }
         return builder.toString()
