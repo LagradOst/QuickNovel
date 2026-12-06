@@ -13,6 +13,7 @@ import com.lagradost.quicknovel.SearchResponse
 import com.lagradost.quicknovel.UserReview
 import com.lagradost.quicknovel.fixUrlNull
 import com.lagradost.quicknovel.network.WebViewResolver
+import com.lagradost.quicknovel.network.utils.CookiesUtils
 import com.lagradost.quicknovel.newChapterData
 import com.lagradost.quicknovel.newReview
 import com.lagradost.quicknovel.newSearchResponse
@@ -20,6 +21,7 @@ import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.setStatus
 import com.lagradost.quicknovel.util.AppUtils.parseJson
 import com.lagradost.quicknovel.util.CommonHeaders
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -33,6 +35,7 @@ object WtrLabProvider : MainAPI() {
     override val hasMainPage = true
     override val usesCloudFlareKiller = true
     override val hasReviews = true
+    override val rateLimitTime = 1000L
     override val mainCategories = listOf(
         "All" to "all",
         "Ongoing" to "ongoing",
@@ -244,35 +247,13 @@ object WtrLabProvider : MainAPI() {
 
     override suspend fun loadHtml(url: String): String? {
         val urlWithService = if (url.contains("?")) "$url&service=web" else "$url?service=web"
-        try {
-            val doc = app.get(urlWithService).document
-            val jsonNode = doc.selectFirst("#__NEXT_DATA__")
-            val json = jsonNode?.data() ?: throw ErrorLoadingException("No content")
-            val chaptersJson = parseJson<LoadJsonResponse.Root>(json)
-            val chapter = chaptersJson.props.pageProps.serie
-
-        val root = app.post(
-            url = "$mainUrl/api/reader/get", data = mapOf(
-                "chapter_id" to chapter.chapter.id.toString(),
-                "chapter_no" to chapter.serieData.slug,
-                "force_retry" to "false",
-                "language" to "en",
-                "raw_id" to chapter.serieData.rawId.toString(),
-                "retry" to "false",
-                "translate" to "web",
-            )
-        ).parsed<LoadJsonResponse2.Root>()
-
-            val paragraphs = decryptContent(root.data.data.body)
-            val text = StringBuilder()
-            for (p in paragraphs) {
-                text.append("<p>")
-                text.append(p)
-                text.append("</p>")
-            }
-            return text.toString()
-        } catch (e: Exception) {
-            WebViewResolver(scriptToFinish = """
+        repeat(3){
+            try {
+                val chapter = getChapterText(urlWithService)
+                return chapter
+            } catch (e: Exception) {
+                CookiesUtils.clearCookiesForHost(mainUrl.toHttpUrl())
+                WebViewResolver(scriptToFinish = """
                              (function() {
                                  clearInterval(checkInterval);
                                  var checkInterval = setInterval(function() {
@@ -286,12 +267,40 @@ object WtrLabProvider : MainAPI() {
                                  setTimeout(function() { clearInterval(checkInterval); }, 30000);
                              })();
                          """.trimIndent()).getHtml(
-                url = urlWithService,
-            )
-            return null //retry loadhtml with new cookies
+                    url = urlWithService,
+                )
+            }
         }
+        return null
     }
 
+    private suspend fun getChapterText(url:String): String{
+        val doc = app.get(url).document
+        val jsonNode = doc.selectFirst("#__NEXT_DATA__")
+        val json = jsonNode?.data() ?: throw ErrorLoadingException("No content")
+        val chaptersJson = parseJson<LoadJsonResponse.Root>(json)
+        val chapter = chaptersJson.props.pageProps.serie
+
+        val root = app.post(
+            url = "$mainUrl/api/reader/get", data = mapOf(
+                "chapter_id" to chapter.chapter.id.toString(),
+                "chapter_no" to chapter.serieData.slug,
+                "force_retry" to "false",
+                "language" to "en",
+                "raw_id" to chapter.serieData.rawId.toString(),
+                "retry" to "false",
+                "translate" to "web",
+            )
+        ).parsed<LoadJsonResponse2.Root>()
+        val paragraphs = decryptContent(root.data.data.body)
+        val text = StringBuilder()
+        for (p in paragraphs) {
+            text.append("<p>")
+            text.append(p)
+            text.append("</p>")
+        }
+        return text.toString()
+    }
     fun decryptContent(encryptedText: String): List<String> {
         if (encryptedText.isEmpty()) return emptyList()
 
