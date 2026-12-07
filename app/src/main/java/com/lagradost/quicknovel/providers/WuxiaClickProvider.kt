@@ -25,7 +25,7 @@ object WuxiaClickProvider : MainAPI() {
     override val iconId = R.drawable.icon_wuxiaclick
     override val iconBackgroundId = R.color.wuxiacliColor
     override val hasReviews = true
-
+    override val rateLimitTime = 1000L
     override val hasMainPage = true
 
     //category/
