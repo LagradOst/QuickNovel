@@ -187,6 +187,19 @@ object DataStore {
         }
     }
 
+    /** Writes many keys in ONE edit, so SharedPreferences copies its map once instead of once per key */
+    fun Context.setKeys(entries: List<Pair<String, Any?>>) {
+        try {
+            getSharedPrefs().edit {
+                entries.forEach { (path, value) ->
+                    putString(path, mapper.writeValueAsString(value))
+                }
+            }
+        } catch (e: Exception) {
+            logError(e)
+        }
+    }
+
     fun <T> Context.setKey(folder: String, path: String, value: T) {
         setKey(getFolderName(folder, path), value)
     }
