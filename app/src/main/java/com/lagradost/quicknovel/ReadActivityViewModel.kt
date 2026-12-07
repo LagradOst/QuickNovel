@@ -35,7 +35,6 @@ import com.lagradost.quicknovel.BaseApplication.Companion.getKeyClass
 import com.lagradost.quicknovel.BaseApplication.Companion.removeKey
 import com.lagradost.quicknovel.BaseApplication.Companion.setKey
 import com.lagradost.quicknovel.BaseApplication.Companion.setKeyClass
-import com.lagradost.quicknovel.DataStore.setKeys
 import com.lagradost.quicknovel.CommonActivity.TAG
 import com.lagradost.quicknovel.CommonActivity.activity
 import com.lagradost.quicknovel.CommonActivity.showToast
@@ -1754,17 +1753,19 @@ class ReadActivityViewModel : ViewModel() {
         val bits = (getKey<ByteArray>(EPUB_BITSET_POSITION, id)?.let { BitSet.valueOf(it) }
             ?: BitSet()).apply { set(correctedPosition) }.toByteArray()
 
-        // one edit for all keys: each separate edit copies the whole prefs map
-        ctx.setKeys(
-            listOf(
-                DataStore.getFolderName(EPUB_CURRENT_POSITION_READ_AT, "$title/${scrollIndex.index}") to System.currentTimeMillis(),
-                DataStore.getFolderName(EPUB_CURRENT_POSITION_SCROLL_CHAR, title) to scrollIndex.char,
-                DataStore.getFolderName(EPUB_CURRENT_POSITION, title) to scrollIndex.index,
-                DataStore.getFolderName(EPUB_CURRENT_VISUAL_POSITION, id) to correctedPosition,
-                DataStore.getFolderName(EPUB_BITSET_POSITION, id) to bits,
-                DataStore.getFolderName(EPUB_CURRENT_POSITION_CHAPTER, title) to book.getChapterTitle(scrollIndex.index).asString(ctx),
-            )
+        // one editor + one apply for all keys: each separate edit copies the whole prefs map
+        val editor = DataStore.editor(ctx)
+        editor.setKey(EPUB_CURRENT_POSITION_READ_AT, "$title/${scrollIndex.index}", System.currentTimeMillis())
+        editor.setKey(EPUB_CURRENT_POSITION_SCROLL_CHAR, title, scrollIndex.char)
+        editor.setKey(EPUB_CURRENT_POSITION, title, scrollIndex.index)
+        editor.setKey(EPUB_CURRENT_VISUAL_POSITION, id, correctedPosition)
+        editor.setKey(EPUB_BITSET_POSITION, id, bits)
+        editor.setKey(
+            EPUB_CURRENT_POSITION_CHAPTER,
+            title,
+            book.getChapterTitle(scrollIndex.index).asString(ctx)
         )
+        editor.apply()
     }
 
     fun scrollToDesired(scrollIndex: ScrollIndex) {

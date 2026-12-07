@@ -43,7 +43,7 @@ object BackupUtils {
         map?.forEach {
             editor.setKeyRaw(it.key, it.value)
         }
-        editor.apply()
+        editor.apply(gc = true)
     }
 
     suspend fun restoreFromUri(context: Context, uri: Uri): Result<Unit> =
