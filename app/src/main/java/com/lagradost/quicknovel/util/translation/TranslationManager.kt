@@ -1,6 +1,6 @@
 package com.lagradost.quicknovel.util.translation
 
-import com.google.android.gms.tasks.Tasks
+import com.google.android.gms.tasks.Task
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
 import com.google.mlkit.nl.translate.TranslateLanguage
@@ -11,15 +11,43 @@ import com.google.mlkit.nl.translate.TranslatorOptions
 import com.lagradost.quicknovel.ErrorLoadingException
 import com.lagradost.quicknovel.mvvm.logError
 import com.lagradost.quicknovel.util.translation.models.TranslatorAgents
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executor
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 fun Translator?.closeQuietly() {
     try {
         this?.close()
     } catch (e: Exception) {
         logError(e)
+    }
+}
+
+// runs the listener on whatever thread completes the task, like Tasks.await does
+private val directExecutor = Executor { it.run() }
+
+/**
+ * Like Tasks.await, but suspends instead of blocking the thread,
+ * so a translation can be stopped while waiting on ML Kit.
+ */
+suspend fun <T> Task<T>.awaitCancellable(): T = suspendCancellableCoroutine { cont ->
+    // not on the main thread, the main thread may be blocked waiting on something this unblocks
+    addOnCompleteListener(directExecutor) { task ->
+        val exception = task.exception
+        when {
+            exception != null -> cont.resumeWithException(exception)
+            // an error, not a cancellation, as only stopTranslation should give back the original text
+            task.isCanceled -> cont.resumeWithException(ErrorLoadingException("Translation was cancelled"))
+            else -> cont.resume(task.result)
+        }
     }
 }
 
@@ -32,24 +60,29 @@ class TranslationManager {
         try {
             val modelManager = RemoteModelManager.getInstance()
             val sDownloaded = if (source == "en") true
-            else Tasks.await(modelManager.isModelDownloaded(
+            else modelManager.isModelDownloaded(
                 TranslateRemoteModel.Builder(source).build()
-            ))
+            ).awaitCancellable()
             val tDownloaded = if (target == "en") true
-            else Tasks.await(modelManager.isModelDownloaded(
+            else modelManager.isModelDownloaded(
                 TranslateRemoteModel.Builder(target).build()
-            ))
+            ).awaitCancellable()
             return@withContext sDownloaded && tDownloaded
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logError(e)
             return@withContext false
         }
     }
 
-    suspend fun prepareModel(from: String, to: String, downloadIfNeeded: Boolean = true): Translator? {
+    // chapters can translate at the same time, only one of them may create the client
+    private val prepareMutex = Mutex()
+
+    suspend fun prepareModel(from: String, to: String, downloadIfNeeded: Boolean = true): Translator? = prepareMutex.withLock {
         try {
             if (translator != null && currentFrom == from && currentTo == to) {
-                return translator
+                return@withLock translator
             }
 
             releaseOffline()
@@ -64,17 +97,25 @@ class TranslationManager {
 
             val client = Translation.getClient(options)
 
-            if (downloadIfNeeded && !isModelDownloaded(from, to)) {
-                Tasks.await(client.downloadModelIfNeeded(DownloadConditions.Builder().build()))
+            try {
+                if (downloadIfNeeded && !isModelDownloaded(from, to)) {
+                    client.downloadModelIfNeeded(DownloadConditions.Builder().build())
+                        .awaitCancellable()
+                }
+            } catch (t: Throwable) {
+                client.closeQuietly()
+                throw t
             }
 
             translator = client
             currentFrom = from
             currentTo = to
-            return translator
+            client
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logError(e)
-            return null
+            null
         }
     }
 
@@ -106,14 +147,11 @@ class TranslationManager {
     ): List<String> {
         val client = prepareModel(from, to) ?: throw Exception("Offline model not available")
         return textList.mapIndexed { index, text ->
+            currentCoroutineContext().ensureActive()
             if (!TranslationsUtils.isTranslatable(text, false)) return@mapIndexed text
-            
+
             progress(index + 1, textList.size)
-            try {
-                Tasks.await(client.translate(TranslationsUtils.sanitize(text)))
-            } catch (t: ExecutionException) {
-                throw t.cause ?: t
-            }
+            client.translate(TranslationsUtils.sanitize(text)).awaitCancellable()
         }
     }
 

@@ -52,6 +52,7 @@ import com.lagradost.quicknovel.databinding.SingleOverscrollChapterBinding
 import com.lagradost.quicknovel.mvvm.Resource
 import com.lagradost.quicknovel.mvvm.observe
 import com.lagradost.quicknovel.mvvm.observeNullable
+import com.lagradost.quicknovel.ui.CONFIG_BG_COLOR
 import com.lagradost.quicknovel.ui.CONFIG_COLOR
 import com.lagradost.quicknovel.ui.CONFIG_FONT
 import com.lagradost.quicknovel.ui.CONFIG_FONT_BOLD
@@ -408,6 +409,10 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
     }
 
     private var cachedChapter: List<SpanDisplay> = emptyList()
+
+    /** The last seek done, see [ChapterUpdate.seekId] */
+    private var lastSeekId = 0
+
     private fun scrollToDesired() {
         val desired: ScrollIndex = viewModel.desiredIndex ?: return
         val adapterPosition =
@@ -550,6 +555,12 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
         config.setArgs(binding.readBattery, CONFIG_FONT or CONFIG_COLOR or CONFIG_FONT_BOLD)
         config.setArgs(binding.readTimeClock, CONFIG_FONT or CONFIG_COLOR or CONFIG_FONT_BOLD)
         config.setArgs(binding.readLoadingBar)
+        // same as the load chapter button (single_load), so it stays visible on any reader background
+        binding.readLoadingStopTranslation.apply {
+            config.setArgs(this, CONFIG_BG_COLOR or CONFIG_FONT or CONFIG_FONT_BOLD)
+            backgroundTintList = ColorStateList.valueOf(config.textColor)
+            iconTint = ColorStateList.valueOf(config.backgroundColor)
+        }
     }
 
     private fun updatePadding() {
@@ -973,6 +984,14 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             }
         }
 
+        // lets the user get out of a slow translation instead of waiting on the loading screen
+        binding.readLoadingStopTranslation.setOnClickListener {
+            viewModel.stopTranslation()
+        }
+        observe(viewModel.canStopTranslation) { canStop ->
+            binding.readLoadingStopTranslation.isVisible = canStop == true
+        }
+
         var last: Resource<Boolean> = Resource.Loading() // very dirty
         observe(viewModel.loadingStatus) { loading ->
             val different = last != loading
@@ -1136,7 +1155,10 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
         observe(viewModel.chapter) { chapter ->
             cachedChapter = chapter.data
 
-            if (chapter.seekToDesired) {
+            // a seek is carried by the updates until it is done, so only do each one once
+            if (chapter.seekId != 0 && chapter.seekId != lastSeekId) {
+                lastSeekId = chapter.seekId
+                viewModel.onSeekedToDesired(chapter.seekId)
                 textAdapter.submitIncomparableList(chapter.data) {
                     viewModel._loadingStatus.postValue(Resource.Success(true))
                     scrollToDesired()
@@ -1144,6 +1166,11 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                 }
             } else {
                 textAdapter.submitList(chapter.data) {
+                    // while a chapter is being opened, the rows on screen are still the old ones: reading
+                    // the position from them would move the reader back. The opened chapter takes the
+                    // loading screen down and reads the position itself, once it is shown.
+                    // Asked now rather than when the list was posted, as this can run late
+                    if (viewModel.isOpeningChapter) return@submitList
                     viewModel._loadingStatus.postValue(Resource.Success(true))
                     onScroll()
                 }

@@ -366,7 +366,12 @@ data class ChapterStartSpanned(
     }
 }
 
-data class LoadingSpanned(val url: String?, override val index: Int) : SpanDisplay() {
+/** @param canStop true while this chapter is being translated, the row then shows a stop button */
+data class LoadingSpanned(
+    val url: String?,
+    override val index: Int,
+    val canStop: Boolean = false,
+) : SpanDisplay() {
     override val innerIndex: Int = 0
     override fun id(): Long {
         return generateId(2, index, 0, 0)

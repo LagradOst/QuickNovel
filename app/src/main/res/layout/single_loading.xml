@@ -1,38 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+        xmlns:app="http://schemas.android.com/apk/res-auto"
         xmlns:tools="http://schemas.android.com/tools"
-        android:orientation="horizontal"
+        android:orientation="vertical"
         android:gravity="center"
         android:layout_width="match_parent"
         android:layout_height="wrap_content">
 
-    <androidx.core.widget.ContentLoadingProgressBar
-            android:id="@+id/loading_bar"
-            android:layout_width="20dp"
-            android:layout_height="20dp"
-            android:layout_margin="10dp"
-            style="@style/Widget.AppCompat.ProgressBar"
-            android:foregroundTint="@color/white"
-            android:progressTint="@color/white"
-            android:layout_gravity="center">
-
-    </androidx.core.widget.ContentLoadingProgressBar>
-
-    <TextView
-            android:id="@+id/text"
-            android:textStyle="bold"
-            android:paddingBottom="7.5dp"
-            android:paddingTop="7.5dp"
-            android:fontFamily="serif"
-            android:lineSpacingExtra="3sp"
+    <LinearLayout
+            android:orientation="horizontal"
             android:gravity="center"
-            android:layout_gravity="center"
-            android:text="@string/loading"
-            android:textSize="16sp"
-            android:textColor="@color/readerTextColor"
-            android:clickable="false"
-            android:focusable="false"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content" />
-</LinearLayout>
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
 
+        <androidx.core.widget.ContentLoadingProgressBar
+                android:id="@+id/loading_bar"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_margin="10dp"
+                style="@style/Widget.AppCompat.ProgressBar"
+                android:foregroundTint="@color/white"
+                android:progressTint="@color/white"
+                android:layout_gravity="center">
+
+        </androidx.core.widget.ContentLoadingProgressBar>
+
+        <TextView
+                android:id="@+id/text"
+                android:textStyle="bold"
+                android:paddingBottom="7.5dp"
+                android:paddingTop="7.5dp"
+                android:fontFamily="serif"
+                android:lineSpacingExtra="3sp"
+                android:gravity="center"
+                android:layout_gravity="center"
+                android:text="@string/loading"
+                android:textSize="16sp"
+                android:textColor="@color/readerTextColor"
+                android:clickable="false"
+                android:focusable="false"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+    </LinearLayout>
+
+    <!-- same as the stop button on the reader's loading screen, shown while this chapter is translated -->
+    <com.google.android.material.button.MaterialButton
+            android:id="@+id/stop_translation"
+            style="@style/WhiteButton"
+            android:layout_width="wrap_content"
+            android:layout_gravity="center"
+            android:layout_margin="5dp"
+            android:minWidth="200dp"
+            android:text="@string/stop"
+            android:visibility="gone"
+            app:icon="@drawable/ic_baseline_stop_24"
+            tools:visibility="visible" />
+</LinearLayout>

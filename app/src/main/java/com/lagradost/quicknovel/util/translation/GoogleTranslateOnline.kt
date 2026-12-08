@@ -9,12 +9,19 @@ import com.lagradost.nicehttp.ResponseParser
 import com.lagradost.nicehttp.ignoreAllSSLErrors
 import com.lagradost.quicknovel.mvvm.logError
 import com.lagradost.quicknovel.util.translation.models.GoogleTranslationResponse
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlin.reflect.KClass
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 class GoogleTranslateOnline {
     companion object {
@@ -79,6 +86,26 @@ class GoogleTranslateOnline {
         private val paragraphsSeparatorRegex = Regex("\\n?FDHJEJHGYRSTJFDGLKDFGJREWY\\n?")
         private const val MAX_CHARS_PER_CHUNK: Int = 2500
 
+        /**
+         * Requests go one at a time, at least [MIN_REQUEST_GAP] apart. A chapter already waits that
+         * long between its own requests, and this keeps it so when several chapters translate at once
+         */
+        private val requestMutex = Mutex()
+        private val MIN_REQUEST_GAP = 1.seconds
+
+        /** When the last request ended. Guarded by [requestMutex] */
+        private var lastRequestEnd: TimeMark? = null
+
+        private suspend fun <T> pacedRequest(request: suspend () -> T): T = requestMutex.withLock {
+            val sinceLast = lastRequestEnd?.elapsedNow()
+            if (sinceLast != null && sinceLast < MIN_REQUEST_GAP) delay(MIN_REQUEST_GAP - sinceLast)
+            try {
+                request()
+            } finally {
+                lastRequestEnd = TimeSource.Monotonic.markNow()
+            }
+        }
+
         suspend fun onlineTranslate(
             textList: List<String>,
             from: String,
@@ -135,14 +162,19 @@ class GoogleTranslateOnline {
             var retryNumber = 0
             val maxRetry = 5
             while (retryNumber < maxRetry) {
+                currentCoroutineContext().ensureActive()
                 try {
-                    val res = app2.get(url = "$BASEURL$from&tl=$to&dt=t&q=${Uri.encode(text)}")
+                    val res = pacedRequest {
+                        app2.get(url = "$BASEURL$from&tl=$to&dt=t&q=${Uri.encode(text)}")
+                    }
                     val response: GoogleTranslationResponse = res.parsed()
                     val sentences = response.sentences
                     if (sentences.isEmpty()) return text
 
                     return sentences.joinToString("") { it.trans }
                 } catch (t: Throwable) {
+                    // a stopped translation must not be retried, or it can never be cancelled
+                    if (t is CancellationException) throw t
                     logError(t)
                     if (t is UnknownHostException) throw t
                     rotateUserAgent()
