@@ -292,13 +292,7 @@ object WtrLabProvider : MainAPI() {
             )
         ).parsed<LoadJsonResponse2.Root>()
         val paragraphs = decryptContent(root.data.data.body)
-        val text = StringBuilder()
-        for (p in paragraphs) {
-            text.append("<p>")
-            text.append(p)
-            text.append("</p>")
-        }
-        return text.toString()
+        return paragraphs.joinToString(separator = "") { "<p>$it</p>" }
     }
     fun decryptContent(encryptedText: String): List<String> {
         if (encryptedText.isEmpty()) return emptyList()
