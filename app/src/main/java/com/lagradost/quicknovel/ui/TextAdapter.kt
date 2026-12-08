@@ -582,6 +582,10 @@ class TextAdapter(
         binding.root.setOnClickListener {
             viewModel.switchVisibility()
         }
+        binding.stopTranslation.isVisible = obj.canStop
+        binding.stopTranslation.setOnClickListener {
+            viewModel.stopTranslation()
+        }
     }
 
     private fun bindFailed(binding: ViewBinding, obj: FailedSpanned) {
@@ -734,6 +738,12 @@ class TextAdapter(
                 config.setArgs(binding.text, CONFIG_COLOR or CONFIG_FONT or CONFIG_FONT_BOLD)
                 config.setArgs(binding.loadingBar)
                 binding.root.minimumHeight = config.toolbarHeight
+                // themed like the reader's other buttons, see SingleLoadBinding
+                binding.stopTranslation.apply {
+                    config.setArgs(this, CONFIG_BG_COLOR or CONFIG_FONT or CONFIG_FONT_BOLD)
+                    backgroundTintList = ColorStateList.valueOf(config.textColor)
+                    iconTint = ColorStateList.valueOf(config.backgroundColor)
+                }
             }
 
             is SingleFailedBinding -> {
@@ -823,7 +833,7 @@ class TextAdapter(
                 is LoadingSpanned -> {
                     if (newItem !is LoadingSpanned) return false
 
-                    newItem.id == oldItem.id && newItem.url == oldItem.url
+                    newItem.id == oldItem.id && newItem.url == oldItem.url && newItem.canStop == oldItem.canStop
                 }
 
                 is FailedSpanned -> {

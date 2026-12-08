@@ -23,15 +23,48 @@
                 android:layout_width="50dp"
                 android:layout_height="50dp" />
 
-        <TextView
-                android:id="@+id/loading_text"
-                android:layout_marginTop="50dp"
-                android:gravity="center"
-                android:layout_gravity="center"
-                android:textColor="@color/colorPrimary"
-                tools:text="@string/delete"
+        <!-- the half under the spinner: the progress text, then the button to stop translating -->
+        <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="match_parent" />
+                android:layout_height="match_parent"
+                android:orientation="vertical">
+
+            <Space
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+            <!-- paddingTop is half of the spinner, so the text starts right under it -->
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:paddingTop="25dp">
+
+                <TextView
+                        android:id="@+id/loading_text"
+                        android:layout_margin="5dp"
+                        android:gravity="center"
+                        android:textColor="@color/colorPrimary"
+                        tools:text="@string/delete"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+
+                <com.google.android.material.button.MaterialButton
+                        android:id="@+id/read_loading_stop_translation"
+                        style="@style/WhiteButton"
+                        android:layout_width="wrap_content"
+                        android:layout_gravity="center"
+                        android:layout_margin="5dp"
+                        android:minWidth="200dp"
+                        android:text="@string/stop"
+                        android:visibility="gone"
+                        app:icon="@drawable/ic_baseline_stop_24"
+                        tools:visibility="visible" />
+            </LinearLayout>
+        </LinearLayout>
     </FrameLayout>
 
     <FrameLayout

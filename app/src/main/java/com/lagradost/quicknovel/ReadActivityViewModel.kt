@@ -18,6 +18,7 @@ import androidx.core.graphics.toColorInt
 import androidx.core.text.getSpans
 import androidx.core.text.toSpanned
 import androidx.lifecycle.LiveData
+import androidx.lifecycle.MediatorLiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -48,6 +49,7 @@ import com.lagradost.quicknovel.downloader.BookReader
 import com.lagradost.quicknovel.downloader.BookState
 import com.lagradost.quicknovel.downloader.copy
 import com.lagradost.quicknovel.mvvm.Resource
+import com.lagradost.quicknovel.mvvm.launchSafe
 import com.lagradost.quicknovel.mvvm.letInner
 import com.lagradost.quicknovel.mvvm.logError
 import com.lagradost.quicknovel.mvvm.map
@@ -69,6 +71,7 @@ import com.lagradost.quicknovel.util.CoilImagesPlugin
 import com.lagradost.quicknovel.util.CoilImagesPlugin.CoilStore
 import com.lagradost.quicknovel.util.Coroutines.ioSafe
 import com.lagradost.quicknovel.util.Coroutines.runOnMainThread
+import com.lagradost.quicknovel.util.translation.StoppableTranslations
 import com.lagradost.quicknovel.util.translation.TranslationManager
 import com.lagradost.quicknovel.util.translation.models.TranslatorAgents
 import io.noties.markwon.AbstractMarkwonPlugin
@@ -79,9 +82,14 @@ import io.noties.markwon.html.HtmlPlugin
 import io.noties.markwon.image.AsyncDrawable
 import io.noties.markwon.image.AsyncDrawableSpan
 import io.noties.markwon.image.ImageSizeResolver
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
@@ -101,7 +109,10 @@ import java.net.URLDecoder
 import java.security.MessageDigest
 import java.util.BitSet
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty
 
@@ -546,11 +557,18 @@ data class LiveChapterData(
     val ttsLines by lazy {
         ttsParseText(rendered.substring(0, rendered.length), index)
     }
+
+    /** An untranslated chapter keeps the very same span list */
+    val isTranslated: Boolean get() = spans !== originalSpans
+
+    /** This chapter with its original text */
+    fun untranslated(): LiveChapterData = copy(rendered = originalRendered, spans = originalSpans)
 }
 
 data class ChapterUpdate(
     val data: ArrayList<SpanDisplay>,
-    val seekToDesired: Boolean
+    /** Not 0 while the reader should seek to the desired position. Each seek has its own id, so it is done once */
+    val seekId: Int,
 )
 
 class ReadActivityViewModel : ViewModel() {
@@ -669,7 +687,8 @@ class ReadActivityViewModel : ViewModel() {
     private val chapterMutex = Mutex()
     private val chapterExpandMutex = Mutex()
 
-    private val requested: HashSet<Int> = hashSetOf()
+    // written from background loads and read on the main thread
+    private val requested: MutableSet<Int> = ConcurrentHashMap.newKeySet()
 
     private val loading: HashSet<Int> = hashSetOf()
     private val chapterData: HashMap<Int, Resource<LiveChapterData>?> = hashMapOf()
@@ -714,9 +733,13 @@ class ReadActivityViewModel : ViewModel() {
         chapterMutex.withLock {
             chapterData.clear()
         }
+        // every chapter has to be loaded again, not only the ones around the current one
+        requested.clear()
         _loadingStatus.postValue(Resource.Loading())
         loadIndividualChapter(currentIndex, reload = false, notify = true, postLoading = true)
         updateReadArea(seekToDesired = true)
+        // the chapters around it were cleared too, load them again
+        updateIndexAsync(currentIndex)
     }
 
     private suspend fun updateIndexAsync(
@@ -728,11 +751,22 @@ class ReadActivityViewModel : ViewModel() {
             if (!notify) (index - initPaddingBottom..index + initPaddingTop)
             else (index - chapterPaddingBottom..index + chapterPaddingTop)
 
-        for (idx in range) {
-            requested += idx
-            loadIndividualChapter(idx, notify = notify, postLoading = postLoading)
-        }
+        // claim the whole range first, so onScroll does not start a second load of the same chapters,
+        // that way only one chapter of the range is translated at a time
+        for (idx in range) requested += idx
 
+        // nearest chapters first, the next one before the previous one
+        val order = range.sortedWith(compareBy({ abs(it - index) }, { it < index }))
+        var loaded = 0
+        try {
+            for (idx in order) {
+                loadIndividualChapter(idx, notify = notify, postLoading = postLoading)
+                loaded++
+            }
+        } finally {
+            // the ones left out because of an error can be requested again
+            requested -= order.drop(loaded)
+        }
     }
 
     private fun updateIndex(index: Int) {
@@ -770,7 +804,9 @@ class ReadActivityViewModel : ViewModel() {
         return when (val data = chapterData[index]) {
             null -> emptyList()
             is Resource.Loading -> {
-                listOf<SpanDisplay>(LoadingSpanned(data.url, index))
+                listOf<SpanDisplay>(
+                    LoadingSpanned(data.url, index, canStop = translations.isTranslating(index))
+                )
             }
 
             is Resource.Success -> {
@@ -812,7 +848,7 @@ class ReadActivityViewModel : ViewModel() {
         constructor: (Int, Int, Int, UiText) -> SpanDisplay
     ): SpanDisplay? {
         return when (val data = chapterData[index]) {
-            is Resource.Loading -> LoadingSpanned(data.url, index)
+            is Resource.Loading -> LoadingSpanned(data.url, index, canStop = translations.isTranslating(index))
             is Resource.Failure ->
                 FailedSpanned(
                     reason = data.errorString.toUiText(),
@@ -825,7 +861,13 @@ class ReadActivityViewModel : ViewModel() {
         }
     }
 
-    private fun updateReadArea(seekToDesired: Boolean = false) {
+    /**
+     * Held while a list is built and posted. Chapters load on several threads, and without it a list
+     * built before a seek could be posted after it and take the seek with it
+     */
+    private val readAreaLock = Any()
+
+    private fun updateReadArea(seekToDesired: Boolean = false) = synchronized(readAreaLock) {
         val cIndex = currentIndex
         val chapters = ArrayList<SpanDisplay>()
         val canReload = this.book.canReload
@@ -841,7 +883,14 @@ class ReadActivityViewModel : ViewModel() {
                                 canReload
                             )
                         )
-                    chapters.addAll(chapterIdxToSpanDisplay(idx))
+                    if (idx in 0 until cIndex && chapterData[idx] == null) {
+                        // a chapter above the one being read that has not started loading yet still gets
+                        // its loading row, so its text replaces that row when it arrives instead of being
+                        // inserted under a sliver of its title, which pushes the chapter being read down
+                        chapters.add(LoadingSpanned(null, idx))
+                    } else {
+                        chapters.addAll(chapterIdxToSpanDisplay(idx))
+                    }
                 }
             }
 
@@ -878,7 +927,31 @@ class ReadActivityViewModel : ViewModel() {
             }
         }
 
-        _chapterData.postValue(ChapterUpdate(data = chapters, seekToDesired = seekToDesired))
+        // postValue only delivers the latest value, so an update posted right after a seek
+        // (like a neighbour starting to load) has to carry the seek, otherwise it is lost
+        if (seekToDesired) pendingSeekId.set(seekCount.incrementAndGet())
+        _chapterData.postValue(ChapterUpdate(data = chapters, seekId = pendingSeekId.get()))
+    }
+
+    /** Counts the seeks, so the reader can tell a new one from one it has done */
+    private val seekCount = AtomicInteger(0)
+
+    /** The seek the reader has not done yet, 0 if none */
+    private val pendingSeekId = AtomicInteger(0)
+
+    /** Chapters being opened by [seekToChapter] */
+    private val openingChapters = AtomicInteger(0)
+
+    /**
+     * True from the moment a chapter starts opening until the list that seeks to it is posted.
+     * The reader keeps the loading screen up meanwhile, whatever the chapters around it post
+     */
+    val isOpeningChapter: Boolean get() = openingChapters.get() > 0
+
+    /** Called by the reader once it has seeked to the desired position */
+    fun onSeekedToDesired(seekId: Int) {
+        // only if no newer seek came in meanwhile
+        pendingSeekId.compareAndSet(seekId, 0)
     }
 
     private fun notifyChapterUpdate(index: Int, seekToDesired: Boolean = false) {
@@ -987,32 +1060,15 @@ class ReadActivityViewModel : ViewModel() {
                                 Resources.getSystem()
                             )
                     }
+                }
 
-                    // translation may strip stuff, idk how to solve that in a clean way atm
-                    translate(
-                        rendered,
-                        spans
-                    ) { (progressChapter, progressInnerIndex, progressInnerTotal) ->
-                        val progressText =
-                            "${context?.getString(R.string.translating)} ${
-                                book.getChapterTitle(
-                                    progressChapter
-                                )
-                            } ($progressInnerIndex/$progressInnerTotal)"
-                        if (postLoading) {
-                            _loadingStatus.postValue(Resource.Loading(progressText))
-                        } else {
-                            chapterMutex.withLock {
-                                chapterData[index] =
-                                    Resource.Loading(progressText)
-                                if (notify) notifyChapterUpdate(index)
-                            }
-                        }
-                    }.let { (mlRender, mlSpans) ->
+                // translate outside of markwonMutex, otherwise a slow translation of one
+                // chapter holds up the parsing of every other chapter, including the one being opened
+                translateLoadedChapter(index, originalRendered, originalSpans, notify, postLoading)
+                    ?.let { (mlRender, mlSpans) ->
                         rendered = mlRender
                         spans = mlSpans
                     }
-                }
 
                 LiveChapterData(
                     index = index,
@@ -1027,7 +1083,15 @@ class ReadActivityViewModel : ViewModel() {
 
             // set the data and return
             chapterMutex.withLock {
-                chapterData[index] = data
+                // translation was stopped after this chapter finished translating but before it got here,
+                // so stopTranslation could not revert it, show the original text
+                val chapter = (data as? Resource.Success)?.value
+                chapterData[index] =
+                    if (chapter != null && chapter.isTranslated && mlSettings.isInvalid()) {
+                        Resource.Success(chapter.untranslated())
+                    } else {
+                        data
+                    }
             }
         } catch (t: Throwable) {
             // Tasks.await may throw
@@ -1040,6 +1104,62 @@ class ReadActivityViewModel : ViewModel() {
                 if (notify) notifyChapterUpdate(index)
             }
         }
+    }
+
+    /**
+     * Translates a chapter that was just loaded, when translation is on for this book.
+     *
+     * @return the translated text and spans,
+     * or null if translation is off or the user stopped it, then the original text is shown
+     */
+    private suspend fun translateLoadedChapter(
+        index: Int,
+        rendered: Spanned,
+        spans: ArrayList<TextSpan>,
+        notify: Boolean,
+        postLoading: Boolean,
+    ): Pair<Spanned, ArrayList<TextSpan>>? {
+        // shows how far the translation is, on the loading screen or in this chapter's own row
+        suspend fun showStatus(status: String) {
+            if (postLoading) {
+                _loadingStatus.postValue(Resource.Loading(status))
+            } else {
+                chapterMutex.withLock {
+                    chapterData[index] = Resource.Loading(status)
+                    if (notify) notifyChapterUpdate(index)
+                }
+            }
+        }
+
+        val translating = context?.getString(R.string.translating)
+        // translation may strip stuff, idk how to solve that in a clean way atm
+        return translateUnlessStopped(
+            index,
+            rendered,
+            spans,
+            // before the first progress, so the row shows its stop button while a language model is prepared
+            onStarted = { showStatus("$translating ${book.getChapterTitle(index)}") },
+        ) { (progressChapter, progressInnerIndex, progressInnerTotal) ->
+            showStatus("$translating ${book.getChapterTitle(progressChapter)} ($progressInnerIndex/$progressInnerTotal)")
+        }
+    }
+
+    /**
+     * [translate], in a way the user can stop with [stopTranslation].
+     *
+     * @param onStarted called when the chapter is not in the cache and is about to be translated
+     * @return the translated text and spans, or null if translation is off or was stopped
+     */
+    private suspend fun translateUnlessStopped(
+        index: Int,
+        text: Spanned,
+        spans: ArrayList<TextSpan>,
+        onStarted: suspend () -> Unit = {},
+        loading: suspend (Triple<Int, Int, Int>) -> Unit,
+    ): Pair<Spanned, ArrayList<TextSpan>>? {
+        // checked here as well as in translate, so the stop button does not flash for books that aren't translated
+        if (mlSettings.isInvalid()) return null
+        return translations.runUnlessStopped(index) { translate(text, spans, onStarted, loading) }
     }
 
     private fun hashString(text: ByteArray): String {
@@ -1078,6 +1198,7 @@ class ReadActivityViewModel : ViewModel() {
     private suspend fun translate(
         text: Spanned,
         spans: ArrayList<TextSpan>,
+        onStarted: suspend () -> Unit,
         loading: suspend (Triple<Int, Int, Int>) -> Unit
     ): Pair<Spanned, ArrayList<TextSpan>> {
         try {
@@ -1109,6 +1230,7 @@ class ReadActivityViewModel : ViewModel() {
             }
             if (cachedData != null) return cachedData
 
+            onStarted()
 
             val translatedList = translationManager.translate(
                 textList = spans.map { it.text.toString() },
@@ -1133,9 +1255,69 @@ class ReadActivityViewModel : ViewModel() {
             }
 
             return builder to out
+        } catch (t: CancellationException) {
+            // keep cancellation as is, wrapping it would turn a stopped translation into an error
+            throw t
         } catch (t: Throwable) {
             throw MLException(t)
         }
+    }
+
+    private val translationsRunning: MutableLiveData<Boolean> = MutableLiveData(false)
+    private val settingsApplying: MutableLiveData<Boolean> = MutableLiveData(false)
+
+    /**
+     * True while [stopTranslation] has something to stop: a chapter being translated,
+     * or translation settings being applied, which may download a language model
+     */
+    val canStopTranslation: LiveData<Boolean> = MediatorLiveData<Boolean>().apply {
+        fun update() {
+            value = translationsRunning.value == true || settingsApplying.value == true
+        }
+        addSource(translationsRunning) { update() }
+        addSource(settingsApplying) { update() }
+    }
+
+    /** The translations running right now, so the user can stop them */
+    private val translations = StoppableTranslations { running -> translationsRunning.postValue(running) }
+
+    /** Stops every running translation and turns translation off for this book */
+    fun stopTranslation() = ioSafe {
+        // first, as a settings change being stopped below may still close the translator under them
+        translations.stopAll()
+        // settings still being applied would turn translation back on
+        val stoppedApplying = stopApplyingMLSettings()
+        // turn it off, then stop what started in the meantime;
+        // a translation that starts after this reads "off" and leaves the text as it is
+        removeKey(EPUB_CURRENT_ML, book.title())
+        translations.stopAll()
+        translationManager.release()
+
+        val reverted = revertTranslatedChapters()
+        // also when settings were being applied, as only this update takes the loading screen down then
+        if (reverted || stoppedApplying) updateReadArea()
+    }
+
+    /** @return true if settings were being applied and are now stopped */
+    private suspend fun stopApplyingMLSettings(): Boolean {
+        val running = applyingSettings.children.toList()
+        for (job in running) job.cancelAndJoin()
+        return running.isNotEmpty()
+    }
+
+    /**
+     * Puts the original text back in every chapter that was already translated.
+     * @return true if any chapter changed
+     */
+    private suspend fun revertTranslatedChapters(): Boolean = chapterMutex.withLock {
+        var anyReverted = false
+        for (entry in chapterData.entries) {
+            val chapter = (entry.value as? Resource.Success)?.value ?: continue
+            if (!chapter.isTranslated) continue
+            entry.setValue(Resource.Success(chapter.untranslated()))
+            anyReverted = true
+        }
+        anyReverted
     }
 
     @Throws
@@ -1147,17 +1329,60 @@ class ReadActivityViewModel : ViewModel() {
         return !translationManager.isModelDownloaded(settings.from, settings.to)
     }
 
-    fun applyMLSettings(allowDownload: Boolean = true) = ioSafe {
-        val settings = MLSettings(from = mlFromLanguage, to = mlToLanguage, agent = currentAgent)
-        if (settings.isValid() && allowDownload && safeAsync { requireMLDownload() } == true) {
-            _loadingStatus.postValue(Resource.Loading("Downloading language"))
+    /** Parent of every running [applyMLSettings], so [stopTranslation] can stop all of them */
+    private val applyingSettings = SupervisorJob()
+
+    /** How many [applyMLSettings] that turn translation on are running. Guarded by [applyingLock] */
+    private var applyingCount = 0
+    private val applyingLock = Any()
+
+    fun applyMLSettings(allowDownload: Boolean = true) {
+        val older = applyingSettings.children.toList()
+        CoroutineScope(Dispatchers.IO + applyingSettings).launchSafe {
+            // only the newest settings count, an older apply that is still downloading would overwrite them
+            for (job in older) job.cancelAndJoin()
+            applyCurrentMLSettings(allowDownload)
         }
-        initMLFromSettings(settings, allowDownload)
-        reloadMLForAllChapters()
+    }
+
+    private suspend fun applyCurrentMLSettings(allowDownload: Boolean) {
+        val settings = MLSettings(from = mlFromLanguage, to = mlToLanguage, agent = currentAgent)
+        if (settings.isInvalid()) {
+            // translation turned off: save that first, so no new translation starts,
+            // then stop the running ones before initMLFromSettings closes the translator they use
+            mlSettings = settings
+            translations.stopAll()
+        }
+
+        // from here the user can stop it, a language model may have to be downloaded first
+        if (settings.isValid()) changeApplyingCount(+1)
+        try {
+            if (settings.isValid() && allowDownload && safeAsync { requireMLDownload() } == true) {
+                _loadingStatus.postValue(Resource.Loading("Downloading language"))
+            }
+            // safeAsync does not pass on a stop, so check here before closing the translator
+            currentCoroutineContext().ensureActive()
+            initMLFromSettings(settings, allowDownload)
+            reloadMLForAllChapters()
+        } finally {
+            if (settings.isValid()) changeApplyingCount(-1)
+        }
+    }
+
+    private fun changeApplyingCount(change: Int) {
+        synchronized(applyingLock) {
+            applyingCount += change
+            // posted inside the lock, so the last value posted is the current one
+            settingsApplying.postValue(applyingCount > 0)
+        }
     }
 
     private suspend fun reloadMLForAllChapters() {
-        _loadingStatus.postValue(Resource.Loading(context?.getString(R.string.translating)))
+        _loadingStatus.postValue(
+            Resource.Loading(
+                if (mlSettings.isValid()) context?.getString(R.string.translating) else null
+            )
+        )
         chapterMutex.withLock {
             val cIndex = currentIndex
             val lower = cIndex - chapterPaddingBottom
@@ -1170,6 +1395,8 @@ class ReadActivityViewModel : ViewModel() {
             for (key in keys) {
                 if (key < lower || key > upper) {
                     chapterData.remove(key)
+                    // so it is loaded again when scrolled back to
+                    requested -= key
                 }
             }
 
@@ -1180,7 +1407,8 @@ class ReadActivityViewModel : ViewModel() {
                 val success = value.value
 
                 try {
-                    translate(
+                    val translated = translateUnlessStopped(
+                        entry.key,
                         success.originalRendered,
                         success.originalSpans
                     ) { (progressChapter, progressInnerIndex, progressInnerTotal) ->
@@ -1193,16 +1421,18 @@ class ReadActivityViewModel : ViewModel() {
                                 } ($progressInnerIndex/$progressInnerTotal)"
                             )
                         )
-                    }.let { (mlRender, mlSpans) ->
-                        entry.setValue(
-                            Resource.Success(
-                                success.copy(
-                                    rendered = mlRender,
-                                    spans = mlSpans,
-                                )
-                            )
-                        )
                     }
+                    // null when translation is off or was stopped, then show the original text
+                    val chapter = if (translated == null) {
+                        success.untranslated()
+                    } else {
+                        success.copy(rendered = translated.first, spans = translated.second)
+                    }
+                    entry.setValue(Resource.Success(chapter))
+                } catch (t: CancellationException) {
+                    // stopTranslation cancelled applying the settings, keep the chapter as it was,
+                    // stopTranslation puts its original text back
+                    throw t
                 } catch (t: Throwable) {
                     entry.setValue(
                         throwableToResource(t)
@@ -1231,6 +1461,9 @@ class ReadActivityViewModel : ViewModel() {
         } catch (_: TimeoutException) {
             showToast(R.string.unable_to_download_language)
             translationManager.release()
+        } catch (t: CancellationException) {
+            // stopTranslation stopped these settings from being applied
+            throw t
         } catch (t: Throwable) {
             logError(t)
         }
@@ -1293,7 +1526,9 @@ class ReadActivityViewModel : ViewModel() {
                 }
 
                 currentIndex = loadedChapterIndex
-                updateIndexAsync(loadedChapterIndex, notify = false, postLoading = true)
+                // only wait for the chapter being opened, the ones around it are loaded once it is shown
+                requested += loadedChapterIndex
+                loadIndividualChapter(loadedChapterIndex, notify = false, postLoading = true)
 
                 if (book.size() <= 0) {
                     _loadingStatus.postValue(
@@ -1321,8 +1556,11 @@ class ReadActivityViewModel : ViewModel() {
                 // don't update as you want to seek on update
                 changeIndex(ScrollIndex(currentIndex, innerIndex, char))
 
-                // notify once because initial load is 3 chapters I don't care about 10 notifications when the user cant see it
+                // notify once because the user cant see the chapter until it is loaded
                 updateReadArea(seekToDesired = true)
+
+                // now preload the chapters around it
+                updateIndexAsync(currentIndex)
 
                 /*_loadingStatus.postValue(
                     Resource.Success(true)
@@ -1782,25 +2020,37 @@ class ReadActivityViewModel : ViewModel() {
             currentTTSStatus = TTSHelper.TTSStatus.IsStopped
         }
 
-        // set loading
-        _loadingStatus.postValue(Resource.Loading())
+        // counted before the loading screen is shown and until the list that seeks to the chapter is
+        // posted, so no other update takes the loading screen down in between
+        openingChapters.incrementAndGet()
+        try {
+            // set loading
+            _loadingStatus.postValue(Resource.Loading())
 
-        // load the chapters
-        updateIndexAsync(index, notify = false, postLoading = true)
-        // set the keys
-        setKey(EPUB_CURRENT_POSITION, book.title(), index)
-        setKey(EPUB_CURRENT_POSITION_SCROLL_CHAR, book.title(), 0)
+            // only wait for the chapter that was asked for, the ones around it are loaded after it is
+            // shown, so a slow translation of the previous or next chapter does not hold this one up
+            requested += index
+            loadIndividualChapter(index, notify = false, postLoading = true)
+            // set the keys
+            setKey(EPUB_CURRENT_POSITION, book.title(), index)
+            setKey(EPUB_CURRENT_POSITION_SCROLL_CHAR, book.title(), 0)
 
-        // set the state
-        desiredIndex = ScrollIndex(index, 0, 0)
-        currentIndex = index
-        desiredTTSIndex = ScrollIndex(index, 0, 0)
+            // set the state
+            desiredIndex = ScrollIndex(index, 0, 0)
+            currentIndex = index
+            desiredTTSIndex = ScrollIndex(index, 0, 0)
 
-        // push the update
-        updateReadArea(seekToDesired = true)
+            // push the update
+            updateReadArea(seekToDesired = true)
+        } finally {
+            openingChapters.decrementAndGet()
+        }
         // update the view
         _chapterTile.postValue(chaptersTitlesInternal[index])
         //_loadingStatus.postValue(Resource.Success(true))
+
+        // now preload the chapters around it
+        updateIndexAsync(index)
     }
 
     /*private fun changeIndex(index: Int, updateArea: Boolean = true) {
@@ -1827,6 +2077,9 @@ class ReadActivityViewModel : ViewModel() {
         lastChangeIndex?.let { setScrollKeys(it) }
         ttsSession?.release()
         ttsSession = null
+        // don't keep translating chapters for a reader that is closed
+        applyingSettings.cancel()
+        translations.close()
         translationManager.release()
         if (::book.isInitialized) {
             BookDownloader2.chapterReadChanged(book.title())
