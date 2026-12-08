@@ -183,7 +183,8 @@ class HistoryViewModel2(
             val data =
                 keys.mapNotNull { key ->
                     val cached = getKey<ResultCached>(key) ?: return@mapNotNull null
-                    ImmutableSearchResponse.from(cached)
+                    val correctId = key.removeSuffix("$HISTORY_FOLDER/").toIntOrNull() ?: cached.id
+                    ImmutableSearchResponse.from(cached.copy(id = correctId))
                 }.associateBy { searchResponse -> searchResponse.id!! }.toPersistentHashMap()
 
             updateState {

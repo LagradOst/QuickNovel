@@ -538,8 +538,10 @@ class DownloadViewModel2(
                 RESULT_BOOKMARK
             )
             val cached = getKey<ResultCached>(id) ?: continue
+            // Very weird issue tbh
+            val correctId = key.removePrefix("$RESULT_BOOKMARK_STATE/").toIntOrNull() ?: cached.id
             mapping[type]?.add(
-                cached.id to ImmutableSearchResponse.from(cached)
+                correctId to ImmutableSearchResponse.from(cached.copy(id = correctId))
             )
         }
 
