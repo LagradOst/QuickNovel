@@ -119,18 +119,6 @@ class WebViewResolver(
                 }
             }
         }
-
-        private fun putWebViewToRest() {
-            main {
-                sharedWebView?.let { wv ->
-                    wv.stopLoading()
-                    wv.loadUrl("about:blank")
-                    wv.webViewClient = WebViewClient()
-                    wv.removeJavascriptInterface("NativeAndroid")
-                }
-            }
-            scheduleIdleDestruction()
-        }
     }
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -336,32 +324,9 @@ class WebViewResolver(
                                  })();
                             """.trimIndent(), null)
                             }
-                            view?.evaluateJavascript(scriptToFinish ?: """
-                                    (function() {
-                                        if (window.wasClicked) return;
-                                        function tryClick() {
-                                            var isCloudflarePage = document.querySelector('#challenge-form') || 
-                                                                   document.querySelector('#challenge-running') ||
-                                                                   document.querySelector('#cf-challenge-running');
-                                            if (!isCloudflarePage) return; 
-                                            var cfToken = document.querySelector('[name="cf-turnstile-response"]')?.value 
-                                                          || document.querySelector('#cf-chl-widget-multi-token')?.value;
-                                            var submitButton = document.querySelector('#challenge-form button[type="submit"], .antibot-btn-success') 
-                                                               || document.querySelector('#challenge-form input[type="submit"]');
-                                            if (cfToken && submitButton) {
-                                                window.wasClicked = true;
-                                                submitButton.click();
-                                            } else {
-                                                if (!window.retryCount) window.retryCount = 0;
-                                                if (window.retryCount < 15) { 
-                                                    window.retryCount++;
-                                                    setTimeout(tryClick, 1000);
-                                                }
-                                            }
-                                        }
-                                        tryClick();
-                                    })();
-                                """.trimIndent(), null)
+                            scriptToFinish?.let{
+                                view?.evaluateJavascript(scriptToFinish, null)
+                            }
                         }
                     }
                     webView.loadUrl(url, headers.toMap())
@@ -379,7 +344,7 @@ class WebViewResolver(
             }
 
             stabilityJob?.cancel()
-            putWebViewToRest()
+            scheduleIdleDestruction()
 
             result ?: (fixedRequest to extraRequestList)
         }
