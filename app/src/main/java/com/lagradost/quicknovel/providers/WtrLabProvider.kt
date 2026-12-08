@@ -140,6 +140,7 @@ object WtrLabProvider : MainAPI() {
             val name = titleHolder.attr("title")
             newSearchResponse(name, href) {
                 posterUrl = fixUrlNull(select.selectFirst("a img")?.attr("src"))
+                posterHeaders = mapOf(CommonHeaders.useCloudflareKillerHeader to "false")
             }
         }
     }
@@ -186,6 +187,7 @@ object WtrLabProvider : MainAPI() {
         return newStreamResponse(title, url, chapters) {
             synopsis = doc.selectFirst(".desc-wrap")?.text()
             posterUrl = fixUrlNull(doc.selectFirst(".image-wrap > img")?.attr("src"))
+            posterHeaders = mapOf(CommonHeaders.useCloudflareKillerHeader to "false")
             val details = doc.select("div.detail-buttons div")
             details.forEach { div ->
                 if (div.text().contains("Views")) {
