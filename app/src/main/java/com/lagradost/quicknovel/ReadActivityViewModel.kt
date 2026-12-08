@@ -1725,6 +1725,7 @@ class ReadActivityViewModel : ViewModel() {
     /** sets the metadata and global vars used as well as keys */
     private var lastChangeIndex: ScrollIndex? = null
     private var lastScrollMs: Long = 0
+    private var scrollSaveJob: kotlinx.coroutines.Job? = null
     private fun changeIndex(scrollIndex: ScrollIndex, alsoTitle: Boolean = true) {
         if (alsoTitle) {
             _chapterTile.postValue(chaptersTitlesInternal[scrollIndex.index])
@@ -1736,44 +1737,35 @@ class ReadActivityViewModel : ViewModel() {
         // the majority of the time is spent on setKey, and because this is called from onscroll
         // this fixes lag
         lastChangeIndex = scrollIndex
-        if (System.currentTimeMillis() > lastScrollMs + 200L) {
+        // skip if the previous save is still running: since 3.9.2 saves run on IO concurrently,
+        // and a slow save otherwise lets unbounded parallel saves (each copying the prefs map) pile up
+        if (scrollSaveJob?.isActive != true && System.currentTimeMillis() > lastScrollMs + 1000L) {
             lastScrollMs = System.currentTimeMillis()
-            setScrollKeys(scrollIndex)
+            scrollSaveJob = setScrollKeys(scrollIndex)
         }
     }
 
     private fun setScrollKeys(scrollIndex: ScrollIndex) = viewModelScope.launch(Dispatchers.IO) {
-        setKey(
-            EPUB_CURRENT_POSITION_READ_AT,
-            "${book.title()}/${scrollIndex.index}",
-            System.currentTimeMillis()
-        )
-
-        setKey(
-            EPUB_CURRENT_POSITION_SCROLL_CHAR,
-            book.title(),
-            scrollIndex.char
-        )
-        setKey(EPUB_CURRENT_POSITION, book.title(), scrollIndex.index)
-
+        val ctx = context ?: return@launch
+        val id = book.id.toString()
+        val title = book.title()
         val correctedPosition = book.offset + scrollIndex.index
-        setKey(EPUB_CURRENT_VISUAL_POSITION, book.id.toString(), correctedPosition)
-        setKey<ByteArray>(
-            EPUB_BITSET_POSITION,
-            book.id.toString(),
-            (getKey<ByteArray>(EPUB_BITSET_POSITION, book.id.toString())?.let { BitSet.valueOf(it) }
-                ?: BitSet()).apply {
-                set(correctedPosition)
-            }.toByteArray()
-        )
+        val bits = (getKey<ByteArray>(EPUB_BITSET_POSITION, id)?.let { BitSet.valueOf(it) }
+            ?: BitSet()).apply { set(correctedPosition) }.toByteArray()
 
-        context?.let {
-            setKey(
-                EPUB_CURRENT_POSITION_CHAPTER,
-                book.title(),
-                book.getChapterTitle(scrollIndex.index).asString(it)
-            )
-        }
+        // one editor + one apply for all keys: each separate edit copies the whole prefs map
+        val editor = DataStore.editor(ctx)
+        editor.setKey(EPUB_CURRENT_POSITION_READ_AT, "$title/${scrollIndex.index}", System.currentTimeMillis())
+        editor.setKey(EPUB_CURRENT_POSITION_SCROLL_CHAR, title, scrollIndex.char)
+        editor.setKey(EPUB_CURRENT_POSITION, title, scrollIndex.index)
+        editor.setKey(EPUB_CURRENT_VISUAL_POSITION, id, correctedPosition)
+        editor.setKey(EPUB_BITSET_POSITION, id, bits)
+        editor.setKey(
+            EPUB_CURRENT_POSITION_CHAPTER,
+            title,
+            book.getChapterTitle(scrollIndex.index).asString(ctx)
+        )
+        editor.apply()
     }
 
     fun scrollToDesired(scrollIndex: ScrollIndex) {

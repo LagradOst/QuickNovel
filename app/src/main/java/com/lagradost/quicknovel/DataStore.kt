@@ -90,9 +90,19 @@ data class Editor(
         return false
     }
 
-    fun apply() {
+    /** Stores the value JSON-serialized, same encoding as Context.setKey */
+    fun <T> setKey(path: String, value: T) {
+        editor.putString(path, DataStore.mapper.writeValueAsString(value))
+    }
+
+    fun <T> setKey(folder: String, path: String, value: T) {
+        setKey(DataStore.getFolderName(folder, path), value)
+    }
+
+    /** [gc] is only for huge bulk writes (backup restore), never call it with gc on hot paths like scrolling */
+    fun apply(gc: Boolean = false) {
         editor.apply()
-        System.gc()
+        if (gc) System.gc()
     }
 }
 
