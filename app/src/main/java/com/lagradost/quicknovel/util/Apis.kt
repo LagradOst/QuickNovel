@@ -44,6 +44,7 @@ import com.lagradost.quicknovel.providers.NovelFireProvider
 import com.lagradost.quicknovel.providers.NovelFranceProvider
 import com.lagradost.quicknovel.providers.NovelFullNETProvider
 import com.lagradost.quicknovel.providers.NovelFullProvider
+import com.lagradost.quicknovel.providers.NovelaEnEspanolProvider
 import com.lagradost.quicknovel.providers.NovelLightProvider
 import com.lagradost.quicknovel.providers.NovelManiaProvider
 import com.lagradost.quicknovel.providers.NovelPhoenixProvider
@@ -124,6 +125,7 @@ class Apis {
             NovelFullNETProvider,
             NovelFullProvider,
             NovelLightProvider,
+            NovelaEnEspanolProvider,
             NovelManiaProvider,
             NovelFranceProvider,
             //NovelPassionProvider(), // Site gone
