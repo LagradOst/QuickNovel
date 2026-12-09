@@ -66,6 +66,7 @@ import com.lagradost.quicknovel.providers.ScribblehubProvider
 import com.lagradost.quicknovel.providers.ScrollersPubProvider
 import com.lagradost.quicknovel.providers.SkyNovelsProvider
 import com.lagradost.quicknovel.providers.OneZeroOneKksProvider
+import com.lagradost.quicknovel.providers.Shuba69Provider
 import com.lagradost.quicknovel.providers.SonicMTLProvider
 import com.lagradost.quicknovel.providers.SyosetuProvider
 import com.lagradost.quicknovel.providers.WattpadProvider
@@ -149,6 +150,7 @@ class Apis {
             SyosetuProvider,
             SkyNovelsProvider,
             OneZeroOneKksProvider,
+            Shuba69Provider,
             SonicMTLProvider,
             WattpadProvider,
             WtrLabProvider,
