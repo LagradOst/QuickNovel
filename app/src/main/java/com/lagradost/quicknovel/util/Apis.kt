@@ -13,6 +13,7 @@ import com.lagradost.quicknovel.providers.AllNovelProvider
 import com.lagradost.quicknovel.providers.AnnasArchive
 import com.lagradost.quicknovel.providers.ArNoProvider
 import com.lagradost.quicknovel.providers.AsianNovelProvider
+import com.lagradost.quicknovel.providers.AsuraScansProvider
 import com.lagradost.quicknovel.providers.BdBooksPovider
 import com.lagradost.quicknovel.providers.BrightNovelProvider
 import com.lagradost.quicknovel.providers.CentralNovelProvider
@@ -87,6 +88,7 @@ class Apis {
             AnnasArchive,
             ArNoProvider,
             AsianNovelProvider,
+            AsuraScansProvider,
             //AzynovelProvider(), // dont exist anymore
             //BestLightNovelProvider(), //dont exist anymore
             BrightNovelProvider,
