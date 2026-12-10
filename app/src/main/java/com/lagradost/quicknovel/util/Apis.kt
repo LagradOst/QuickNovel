@@ -13,6 +13,7 @@ import com.lagradost.quicknovel.providers.AllNovelProvider
 import com.lagradost.quicknovel.providers.AnnasArchive
 import com.lagradost.quicknovel.providers.ArNoProvider
 import com.lagradost.quicknovel.providers.AsianNovelProvider
+import com.lagradost.quicknovel.providers.AsuraScansProvider
 import com.lagradost.quicknovel.providers.BdBooksPovider
 import com.lagradost.quicknovel.providers.BrightNovelProvider
 import com.lagradost.quicknovel.providers.CentralNovelProvider
@@ -44,6 +45,7 @@ import com.lagradost.quicknovel.providers.NovelFireProvider
 import com.lagradost.quicknovel.providers.NovelFranceProvider
 import com.lagradost.quicknovel.providers.NovelFullNETProvider
 import com.lagradost.quicknovel.providers.NovelFullProvider
+import com.lagradost.quicknovel.providers.NovelaEnEspanolProvider
 import com.lagradost.quicknovel.providers.NovelLightProvider
 import com.lagradost.quicknovel.providers.NovelManiaProvider
 import com.lagradost.quicknovel.providers.NovelPhoenixProvider
@@ -65,10 +67,15 @@ import com.lagradost.quicknovel.providers.SakuraNovelProvider
 import com.lagradost.quicknovel.providers.ScribblehubProvider
 import com.lagradost.quicknovel.providers.ScrollersPubProvider
 import com.lagradost.quicknovel.providers.SkyNovelsProvider
+import com.lagradost.quicknovel.providers.MvlempyrProvider
+import com.lagradost.quicknovel.providers.OneZeroOneKksProvider
+import com.lagradost.quicknovel.providers.Shuba69Provider
 import com.lagradost.quicknovel.providers.SonicMTLProvider
 import com.lagradost.quicknovel.providers.SyosetuProvider
+import com.lagradost.quicknovel.providers.TuNovelaLigeraProvider
 import com.lagradost.quicknovel.providers.WattpadProvider
 import com.lagradost.quicknovel.providers.WtrLabProvider
+import com.lagradost.quicknovel.providers.WebNovelProvider
 import com.lagradost.quicknovel.providers.WuxiaBoxProvider
 import com.lagradost.quicknovel.providers.WuxiaClickProvider
 import com.lagradost.quicknovel.providers.WuxiaWorldProvider
@@ -82,6 +89,7 @@ class Apis {
             AnnasArchive,
             ArNoProvider,
             AsianNovelProvider,
+            AsuraScansProvider,
             //AzynovelProvider(), // dont exist anymore
             //BestLightNovelProvider(), //dont exist anymore
             BrightNovelProvider,
@@ -121,6 +129,7 @@ class Apis {
             NovelFullNETProvider,
             NovelFullProvider,
             NovelLightProvider,
+            NovelaEnEspanolProvider,
             NovelManiaProvider,
             NovelFranceProvider,
             //NovelPassionProvider(), // Site gone
@@ -147,9 +156,14 @@ class Apis {
             ScrollersPubProvider,
             SyosetuProvider,
             SkyNovelsProvider,
+            MvlempyrProvider,
+            OneZeroOneKksProvider,
+            Shuba69Provider,
             SonicMTLProvider,
+            TuNovelaLigeraProvider,
             WattpadProvider,
             WtrLabProvider,
+            WebNovelProvider,
             WuxiaBoxProvider,
             WuxiaClickProvider,
             WuxiaWorldProvider,
