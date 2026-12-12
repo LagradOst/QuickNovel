@@ -49,18 +49,12 @@ open class HiraethTranslationAPI : MainAPI() {
     }
 
     override suspend fun loadHtml(url: String): String? {
-        val response = app.get(url)
-        val document =
-            Jsoup.parse(
-                response.text
-                    .replace(
-                        "\uD835\uDCF5\uD835\uDC8A\uD835\uDC83\uD835\uDE67\uD835\uDE5A\uD835\uDC82\uD835\uDCED.\uD835\uDCEC\uD835\uDE64\uD835\uDE62",
-                        "",
-                        true
-                    )
-                    .replace("libread.com", "", true)
-            )
-        return document.selectFirst("div.text-left")?.html()
+        val response = app.get(url).document
+        return response.selectFirst("div.text-left")?.html()?.replace(
+            "\uD835\uDCF5\uD835\uDC8A\uD835\uDC83\uD835\uDE67\uD835\uDE5A\uD835\uDC82\uD835\uDCED.\uD835\uDCEC\uD835\uDE64\uD835\uDE62",
+            "",
+            true
+        )
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
@@ -114,8 +108,6 @@ open class HiraethTranslationAPI : MainAPI() {
 
         val data = data1 + data2
 
-        val prefix = trimmed
-
         return newStreamResponse(url = url, name = name, data = data) {
             author = document.selectFirst("div.author-content > a")?.text()
             tags =
@@ -133,10 +125,7 @@ open class HiraethTranslationAPI : MainAPI() {
                 score = Score.from5(votes.select("span#averagerate").text())
                 peopleVoted = votes.select("span#countrate").text().toInt()
             }
-            val statusHeader0 = document.selectFirst("div.summary-content")
-            val statusHeader = document.selectFirst("div.summary-content")
-
-            setStatus(statusHeader?.text() ?: statusHeader0?.text())
+            setStatus(document.selectFirst("div.post-status")?.text())
             related = getRelated(document)
         }
     }
