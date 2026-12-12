@@ -2,11 +2,11 @@ package com.lagradost.quicknovel.providers
 
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.quicknovel.ChapterData
+import com.lagradost.quicknovel.ErrorLoadingException
 import com.lagradost.quicknovel.HeadMainPageResponse
 import com.lagradost.quicknovel.LoadResponse
 import com.lagradost.quicknovel.MainAPI
 import com.lagradost.quicknovel.R
-import com.lagradost.quicknovel.Score
 import com.lagradost.quicknovel.SearchResponse
 import com.lagradost.quicknovel.UserReview
 import com.lagradost.quicknovel.fixUrlNull
@@ -14,42 +14,35 @@ import com.lagradost.quicknovel.newChapterData
 import com.lagradost.quicknovel.newReview
 import com.lagradost.quicknovel.newSearchResponse
 import com.lagradost.quicknovel.newStreamResponse
-import com.lagradost.quicknovel.setStatus
-import com.lagradost.quicknovel.util.AppUtils.parseJson
-import org.jsoup.Jsoup
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-object RanobeHubProvider : RanobeHubAPI()
 
-open class RanobeHubAPI : MainAPI() {
+object RanobeHubProvider : MainAPI() {
     override val name = "RanobeHub"
     override val mainUrl = "https://ranobehub.org"
     override val iconId = R.drawable.icon_ranobehub
     override val hasMainPage = true
     override val lang = "ru"
     override val rateLimitTime = 1000L
-    override val orderBys = listOf(
-        "By Rating" to "computed_rating",
-        "By Update Date" to "last_chapter_at",
-        "By Add Date" to "created_at",
-        "By Title" to "name_rus",
-        "By Views" to "views",
-        "By Chapter Count" to "count_chapters",
-        "By Symbols Count" to "count_of_symbols"
-    )
-
-    override val tags = listOf(
-        "Any Status" to "0",
-        "Ongoing" to "1",
-        "Completed" to "2",
-        "On Hiatus" to "3",
-        "Unknown" to "4"
-    )
-
     override val hasReviews = true
+
+    override val orderBys = listOf(
+        "Обновления" to "updated",
+        "Популярное" to "popular",
+        "Лучшее" to "rating",
+        "Новинки" to "new",
+        "Больше глав" to "chapters"
+    )
+    override val tags = listOf(
+        "Любой" to "",
+        "В процессе" to "1",
+        "Завершено" to "2",
+        "Заморожено" to "3",
+        "Неизвестно" to "4"
+    )
 
     override suspend fun loadMainPage(
         page: Int,
@@ -57,310 +50,161 @@ open class RanobeHubAPI : MainAPI() {
         orderBy: String?,
         tag: String?
     ): HeadMainPageResponse {
-        val sort = orderBy ?: "computed_rating"
-        val status = tag ?: "0"
+        val statusParam = if (tag.isNullOrEmpty()) "" else "&status=$tag"
+        val url = "$mainUrl/api/catalog?page=$page&sort=$orderBy$statusParam&take=40"
 
-        val range = if (page == 1) {
-            1..2
-        } else {
-            val actualPage = page + 1
-            actualPage..actualPage
+        val response = app.get(url).parsed<SearchApiResponse>()
+        val novels = response.items.mapNotNull { item ->
+            val title = item.title ?: item.originalTitle ?: return@mapNotNull null
+            newSearchResponse(title, "/ranobe/${item.id}-${item.slug}") {
+                posterUrl = fixUrlNull(item.posterUrl)
+            }
         }
-        var url = ""
-        val novels = mutableListOf<SearchResponse>()
-        range.forEach { newPage ->
-            url = "$mainUrl/api/search?page=$newPage&sort=$sort&status=$status&take=40"
-            val response = app.get(url).parsed<SearchApiResponse>()
-
-            novels.addAll(response.resource.map { item ->
-                val title = item.names.rus?.takeIf { it.isNotBlank() }
-                    ?: item.names.eng?.takeIf { it.isNotBlank() }
-                    ?: item.names.original!!
-
-                newSearchResponse(title, "/ranobe/${item.id}") {
-                    posterUrl = fixUrlNull(item.poster?.medium)
-                    score = Score.from10(item.rating)
-                }
-            })
-        }
-
-
         return HeadMainPageResponse(url, novels)
     }
 
     override suspend fun load(url: String): LoadResponse {
-        val id = url.removeSuffix("/").substringAfterLast("/").substringBefore("-")
+        val id = url.split("-", limit = 2)[0].removeSuffix("/").substringAfterLast("/")
 
-        val document = app.get("$mainUrl/ranobe/$id").document
+        val doc = app.get(url).document
 
-        val detailsUrl = "$mainUrl/api/ranobe/$id"
-        val response = app.get(detailsUrl).parsed<NovelDetailsResponse>().data
-
-        val title = response.names.rus?.takeIf { it.isNotBlank() }
-            ?: response.names.eng?.takeIf { it.isNotBlank() }
-            ?: response.names.original!!
-
+        val title = doc.selectFirst("h1")?.text()?.trim()
+            ?: doc.selectFirst("h1.book-title")?.text()?.trim()
+            ?: throw ErrorLoadingException("Title not found")
 
         val chapters = mutableListOf<ChapterData>()
-        val chaptersUrl = "$mainUrl/api/ranobe/$id/contents"
-        val chaptersResponse = app.get(chaptersUrl).parsed<ChaptersResponse>()
+        val limit = 250
+        val firstChaptersUrl = "$mainUrl/api/books/$id/chapters?limit=$limit&offset=0"
+        val firstResponse = app.get(firstChaptersUrl).parsed<ChaptersResponse>()
 
-        chaptersResponse.volumes.forEach { volume ->
-            val volNum = volume.num
-            volume.chapters.forEach { chapter ->
-                val chapNum = chapter.num
-                val chapName = chapter.name
-                val timestamp = chapter.changedAt
+        val allChapterItems = mutableListOf<ChapterItem>()
+        allChapterItems.addAll(firstResponse.items)
 
-                val dateStr = if (timestamp > 0) {
-                    SimpleDateFormat(
-                        "dd.MM.yyyy",
-                        Locale.getDefault()
-                    ).format(Date(timestamp * 1000))
-                } else null
+        val total = firstResponse.total ?: allChapterItems.size
+        val offsets = (limit until total step limit)
+        //is fast, trust
+        for (offset in offsets) {
+            val pageChaptersUrl = "$mainUrl/api/books/$id/chapters?limit=$limit&offset=$offset"
+            val pageResponse = app.get(pageChaptersUrl).parsed<ChaptersResponse>()
+            allChapterItems.addAll(pageResponse.items)
+        }
 
-                chapters.add(
-                    newChapterData(name = chapName, url = "$id/$volNum/$chapNum", fix = false) {
-                        this.dateOfRelease = dateStr
-                    }
-                )
+        allChapterItems.forEach { item ->
+            val dateStr = when (val changed = item.effectiveChangedAt) {
+                is Number -> {
+                    val timestamp = changed.toLong()
+                    if (timestamp > 0) SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(timestamp * 1000)) else null
+                }
+                is String -> {
+                    changed.split("T").firstOrNull()
+                }
+                else -> null
             }
+
+            chapters.add(
+                newChapterData(name = item.title, url = "$url/chapter/${item.id}", fix = false) {
+                    this.dateOfRelease = dateStr
+                }
+            )
         }
 
         return newStreamResponse(title, url, chapters) {
-            posterUrl = fixUrlNull(response.posters?.medium)
-            author = response.authors?.firstOrNull()?.nameEng
-            synopsis = response.description
-            score = Score.from10(response.rating)
-            tags = response.tags?.let { tags ->
-                (tags.genres.map { it.names.rus ?: it.names.eng ?: it.title } +
-                        tags.events.map { it.names.rus ?: it.names.eng ?: it.title })
+            posterUrl = fixUrlNull(doc.selectFirst("img[src*=\"/_next/image\"]")?.attr("src")
+                ?: doc.selectFirst("div.book-poster img, figure.book-poster img, img.poster")?.attr("src")
+            )
+            this.author = doc.selectFirst("div.book-author-byline strong, .author-name, span.author")?.text()?.trim()
+            this.synopsis = doc.selectFirst("div#book-description")?.text()
+                ?: doc.select("div.book-description").text()
+            this.reviewData = id
+            this.tags = doc.select("div.book-hero-taxonomy a").mapNotNull{ tg->
+                tg.text().ifBlank { null }
             }
-            setStatus(response.status?.id?.let {
-                when (it) {
-                    1 -> "ongoing"
-                    2 -> "completed"
-                    3 -> "hiatus"
-                    else -> null
-                }
-            })
-            reviewData = document.selectFirst("comments-section")?.attr("model-encrypted-key")
-            related = getRelated(id)
-        }
-    }
-
-    suspend fun getRelated(id: String): List<SearchResponse> {
-        return try {
-            val url = "$mainUrl/api/ranobe/similar/$id/methods/ai/jaccard"
-            val response = app.get(url).parsed<SimilarResponse>()
-            response.data?.mapNotNull { item ->
-                val title = item.names?.rus?.takeIf { it.isNotBlank() }
-                    ?: item.names?.eng?.takeIf { it.isNotBlank() }
-                    ?: return@mapNotNull null
-
-                newSearchResponse(title, "/ranobe/${item.id}") {
-                    this.posterUrl = fixUrlNull(item.posters?.medium)
-                }
-            } ?: emptyList()
-        } catch (_: Exception) {
-            emptyList()
         }
     }
 
     override suspend fun loadHtml(url: String): String? {
-        val body = app.get("$mainUrl/ranobe/$url").document
-        val content = body.select("div.ui.text.container")
-            .first { it.selectFirst("div.title-wrapper") != null }
-        content.select("div.chapter-hoticons").remove()
-        content.select("img[data-media-id]").forEach { img ->
-            val mediaId = img.attr("data-media-id")
-            img.attr("src", "$mainUrl/api/media/$mediaId")
-        }
-
-        return content.html()
+        val chapterId = url.split("/chapter/").lastOrNull() ?: return null
+        val apiUrl = "$mainUrl/api/chapters/$chapterId"
+        val res = app.get(apiUrl).parsed<ChapterApiResponse>()
+        val html = res.chapter?.html ?: return null
+        return html.replace(Regex("src=\"/(api/media/[^\"]*)\""), "src=\"$mainUrl/$1\"")
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val url = "$mainUrl/api/fulltext/global?query=${URLEncoder.encode(query, "UTF-8")}&take=10"
-        val text = app.get(url).text
-        val response = try {
-            parseJson<Array<GlobalSearchResponse>>(text)
-        } catch (_: Exception) {
-            return emptyList()
-        }
-
-        val novelsMap = mutableMapOf<Int, SearchResponse>()
-
-        response.forEach { result ->
-            if (result.meta?.key != "ranobe") return@forEach
-
-            val items = (result.data ?: emptyList()) + (result.collections ?: emptyList())
-
-            items.forEach { item ->
-                val id = item.id ?: return@forEach
-                if (novelsMap.containsKey(id)) return@forEach
-
-                val title = item.names?.rus?.takeIf { it.isNotBlank() }
-                    ?: item.names?.eng?.takeIf { it.isNotBlank() }
-                    ?: item.names?.original
-                    ?: item.name
-
-                val image = when (val img = item.image) {
-                    is String -> img
-                    is Map<*, *> -> img["medium"] as? String ?: img["small"] as? String
-                    else -> null
-                }?.replace("/small", "/medium")
-
-                novelsMap[id] = newSearchResponse(title ?: "Unknown", "/ranobe/$id") {
-                    this.posterUrl = fixUrlNull(image)
-                }
+        val url = "$mainUrl/api/search?q=${URLEncoder.encode(query, "UTF-8")}"
+        val res = app.get(url).parsed<SearchApiResponse>()
+        val items = res.books.ifEmpty { res.items }
+        return items.mapNotNull { item ->
+            val title = item.title ?: item.originalTitle ?: return@mapNotNull null
+            newSearchResponse(title, "/ranobe/${item.id}-${item.slug}") {
+                posterUrl = fixUrlNull(item.posterUrl)
             }
         }
-
-        return novelsMap.values.toList()
     }
 
     override suspend fun loadReviews(url: String, page: Int, data: String?): List<UserReview> {
         val key = data ?: return emptyList()
-        val apiUrl =
-            "$mainUrl/api/comments?commentable_encrypted_key=$key&order_by=rating&order_direction=desc"
+        val apiUrl = "$mainUrl/api/comments?targetType=ranobe&targetId=$key&page=$page"
         val response = app.get(apiUrl).parsed<CommentsResponse>()
-
-        val commentersMap = response.commenters?.associateBy { it.id } ?: emptyMap()
-
-        return response.comments?.mapNotNull { comment ->
-            val user = commentersMap[comment.commenterId]
-
-            newReview(comment.comment?.let { Jsoup.parse(it).text() } ?: return@mapNotNull null) {
-                username = user?.name ?: "User"
-                date = comment.createdAt?.let {
-                    SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(it * 1000L))
-                }
-                avatarUrl = user?.avatar?.thumb?.let { fixUrlNull(it) }
-                rating = comment.rating?.times(10)
+        return response.items.mapNotNull { comment ->
+            val commentText = comment.text ?: return@mapNotNull null
+            newReview(commentText) {
+                username = comment.userName ?: "User"
+                date = comment.createdAt?.split("T")?.firstOrNull()
+                avatarUrl = fixUrlNull(comment.avatarUrl)
+                rating = comment.score?.let { it * 10 }
+                containsSpoilers = comment.isSpoiler == true
             }
-        } ?: emptyList()
+        }
     }
 
     data class SearchApiResponse(
-        @JsonProperty("resource") val resource: List<SearchItem>
+        @JsonProperty("items") val items: List<SearchItem> = emptyList(),
+        @JsonProperty("books") val books: List<SearchItem> = emptyList()
     )
 
     data class SearchItem(
         @JsonProperty("id") val id: Int,
-        @JsonProperty("names") val names: Names,
-        @JsonProperty("poster") val poster: Poster? = null,
-        @JsonProperty("rating") val rating: Double? = null
-    )
-
-    data class Names(
-        @JsonProperty("rus") val rus: String? = null,
-        @JsonProperty("eng") val eng: String? = null,
-        @JsonProperty("original") val original: String? = null
-    )
-
-    data class Poster(
-        @JsonProperty("medium") val medium: String? = null
-    )
-
-    data class GlobalSearchResponse(
-        @JsonProperty("meta") val meta: Meta? = null,
-        @JsonProperty("data") val data: List<GlobalSearchItem>? = null,
-        @JsonProperty("collections") val collections: List<GlobalSearchItem>? = null
-    )
-
-    data class GlobalSearchItem(
-        @JsonProperty("id") val id: Int? = null,
-        @JsonProperty("name") val name: String? = null,
-        @JsonProperty("names") val names: Names? = null,
-        @JsonProperty("image") val image: Any? = null,
-        @JsonProperty("url") val url: String? = null,
-        @JsonProperty("description") val description: String? = null
-    )
-
-    data class Meta(
-        @JsonProperty("key") val key: String? = null
-    )
-
-    data class NovelDetailsResponse(
-        @JsonProperty("data") val data: NovelData
-    )
-
-    data class NovelData(
-        @JsonProperty("names") val names: Names,
-        @JsonProperty("posters") val posters: Poster? = null,
-        @JsonProperty("description") val description: String,
-        @JsonProperty("authors") val authors: List<Author>? = null,
-        @JsonProperty("status") val status: Status? = null,
-        @JsonProperty("tags") val tags: Tags? = null,
-        @JsonProperty("rating") val rating: Double? = null
-    )
-
-    data class Author(
-        @JsonProperty("name_eng") val nameEng: String
-    )
-
-    data class Status(
-        @JsonProperty("id") val id: Int
-    )
-
-    data class Tags(
-        @JsonProperty("genres") val genres: List<TagItem>,
-        @JsonProperty("events") val events: List<TagItem>
-    )
-
-    data class TagItem(
-        @JsonProperty("title") val title: String,
-        @JsonProperty("names") val names: Names
+        @JsonProperty("slug") val slug: String,
+        @JsonProperty("title") val title: String? = null,
+        @JsonProperty("originalTitle") val originalTitle: String? = null,
+        @JsonProperty("posterUrl") val posterUrl: String? = null
     )
 
     data class ChaptersResponse(
-        @JsonProperty("volumes") val volumes: List<Volume>
-    )
-
-    data class Volume(
-        @JsonProperty("num") val num: Int,
-        @JsonProperty("chapters") val chapters: List<ChapterItem>
+        @JsonProperty("total") val total: Int? = null,
+        @JsonProperty("items") val items: List<ChapterItem> = emptyList()
     )
 
     data class ChapterItem(
+        @JsonProperty("id") val id: Int,
         @JsonProperty("num") val num: Int,
-        @JsonProperty("name") val name: String,
-        @JsonProperty("changed_at") val changedAt: Long
+        @JsonProperty("title") val title: String,
+        @JsonProperty("changed_at") val changedAt: Any? = null,
+        @JsonProperty("changedAt") val changedAtAlt: Any? = null
+    ) {
+        val effectiveChangedAt: Any? get() = changedAt ?: changedAtAlt
+    }
+
+    data class ChapterApiResponse(
+        @JsonProperty("chapter") val chapter: ChapterDetail? = null
+    )
+
+    data class ChapterDetail(
+        @JsonProperty("html") val html: String? = null
     )
 
     data class CommentsResponse(
-        @JsonProperty("success") val success: Boolean? = null,
-        @JsonProperty("comments") val comments: List<CommentItem>? = null,
-        @JsonProperty("commenters") val commenters: List<Commenter>? = null
+        @JsonProperty("items") val items: List<CommentItem> = emptyList()
     )
 
     data class CommentItem(
         @JsonProperty("id") val id: Int? = null,
-        @JsonProperty("comment") val comment: String? = null,
-        @JsonProperty("created_at") val createdAt: Long? = null,
-        @JsonProperty("rating") val rating: Int? = null,
-        @JsonProperty("commenterId") val commenterId: Int? = null,
-        @JsonProperty("children") val children: List<CommentItem>? = null
-    )
-
-    data class Commenter(
-        @JsonProperty("id") val id: Int? = null,
-        @JsonProperty("name") val name: String? = null,
-        @JsonProperty("avatar") val avatar: Avatar? = null
-    )
-
-    data class Avatar(
-        @JsonProperty("thumb") val thumb: String? = null
-    )
-
-    data class SimilarResponse(
-        @JsonProperty("data") val data: List<SimilarItem>? = null
-    )
-
-    data class SimilarItem(
-        @JsonProperty("id") val id: Int? = null,
-        @JsonProperty("names") val names: Names? = null,
-        @JsonProperty("posters") val posters: Poster? = null
+        @JsonProperty("userName") val userName: String? = null,
+        @JsonProperty("text") val text: String? = null,
+        @JsonProperty("createdAt") val createdAt: String? = null,
+        @JsonProperty("score") val score: Int? = null,
+        @JsonProperty("isSpoiler") val isSpoiler: Boolean? = null,
+        @JsonProperty("avatarUrl") val avatarUrl: String? = null
     )
 }
