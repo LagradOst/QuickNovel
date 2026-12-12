@@ -101,7 +101,7 @@ open class WuxiaBoxAPI : MainAPI() {
     ): HeadMainPageResponse
     {
         val url = "$mainUrl/list/${tag}/${mainCategory}-${orderBy}-${page}.html"
-        val document = app.get(url, timeout = 60).document
+        val document = app.get(url, headers = cloudflareHeaders(waitSelector = "li.novel-item")).document
 
         val returnValue = document.select("li.novel-item").mapNotNull { select ->
 
@@ -193,7 +193,7 @@ open class WuxiaBoxAPI : MainAPI() {
 
     override suspend fun loadHtml(url: String): String? {
         val fullUrl = fixUrl(url)
-        val document = app.get(fullUrl).document
+        val document = app.get(fullUrl, headers = cloudflareHeaders(waitSelector = "div.chapter-content")).document
         // Select the actual chapter text container
         val contentElement = document.selectFirst("div.chapter-content")?:return null
 
@@ -205,32 +205,25 @@ open class WuxiaBoxAPI : MainAPI() {
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        var currentPage = 0
-        val results = mutableListOf<SearchResponse>()
-        val encodedQuery = java.net.URLEncoder.encode(query, "UTF-8")
-
         val response = app.post(
             "$mainUrl/e/search/index.php",
             data = mapOf(
                 "show" to "title",
                 "tempid" to "1",
                 "tbname" to "news",
-                "keyboard" to encodedQuery // your search keyword
+                "keyboard" to query // your search keyword
             ),
             allowRedirects = true
         )
-
         // The server redirects with url result/?searchid=XXXXX
         val redirectValue = response.url
 
         // Regex to pull out the digits after searchid=
         val searchId = Regex("searchid=(\\d+)").find(redirectValue)?.groupValues?.get(1)
 
-        while (true) {
-            val url = "$mainUrl/e/search/result/index.php?page=$currentPage&searchid=$searchId"
-            val document = app.get(url, timeout = 60).document
-
-            val pageResults = document.select("li.novel-item").mapNotNull { element ->
+        val url = "$mainUrl/e/search/result/?searchid=$searchId"
+        val document = app.get(url, headers = cloudflareHeaders(waitSelector = "li.novel-item")).document
+        return document.select("li.novel-item").mapNotNull { element ->
                 val node = element.selectFirst("a[title]") ?: return@mapNotNull null
                 val href = fixUrl(node.attr("href"))
                 val title = node.attr("title")
@@ -244,16 +237,7 @@ open class WuxiaBoxAPI : MainAPI() {
                 newSearchResponse(title, href) {
                     posterUrl = fixUrlNull(cover)
                 }
-            }
-
-            if (pageResults.isEmpty()) break
-
-            results.addAll(pageResults)
-            currentPage++
         }
-
-        return results
-
     }
 
 }
