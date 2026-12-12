@@ -24,6 +24,7 @@ object NovelBuddyProvider : MainAPI() {
     override val lang = "en"
     override val hasMainPage = true
     override val hasReviews = true
+    override val usesCloudFlareKiller = true
 
     /*
     override val mainCategories = listOf(
@@ -204,10 +205,8 @@ object NovelBuddyProvider : MainAPI() {
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val url = "$apiUrl/search?page=1&limit=7&q=${Uri.encode(query)}"
-        val document = app.get(url).parsed<Root>()
-
-        return document.data.items.map { element ->
+        val url = "$apiUrl/search?page=1&limit=7&q=${Uri.encode(query.take(200))}"
+        return app.get(url).parsed<Root>().data.items.map { element ->
             val title = element.name
             val href = element.url
             newSearchResponse(title, href) {
