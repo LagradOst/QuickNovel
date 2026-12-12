@@ -24,7 +24,6 @@ object NovelBuddyProvider : MainAPI() {
     override val lang = "en"
     override val hasMainPage = true
     override val hasReviews = true
-    override val usesCloudFlareKiller = true
 
     /*
     override val mainCategories = listOf(
