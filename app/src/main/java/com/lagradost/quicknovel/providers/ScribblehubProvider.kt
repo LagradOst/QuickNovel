@@ -11,6 +11,7 @@ import com.lagradost.quicknovel.fixUrlNull
 import com.lagradost.quicknovel.newChapterData
 import com.lagradost.quicknovel.newSearchResponse
 import com.lagradost.quicknovel.newStreamResponse
+import com.lagradost.quicknovel.network.WebViewResolver
 import com.lagradost.quicknovel.setStatus
 import org.jsoup.Jsoup
 
@@ -69,18 +70,25 @@ object ScribblehubProvider : MainAPI() {
             ?.toIntOrNull()
             ?: throw ErrorLoadingException("Error getting Id of $url")
 
-        val response = app.get(url)
-        val document = Jsoup.parse(response.text)
+        val document = app.get(url).document
 
-        val doc = app.post(
-            "$mainUrl/wp-admin/admin-ajax.php",
-            data = mapOf(
-                "action" to "wi_getreleases_pagination",
-                "pagenum" to "1",
-                "mypostid" to "$id"
-            ),
-            cookies = mapOf("toc_show" to "10000", "toc_sorder" to "asc")
-        ).document
+        val ajaxResponse = WebViewResolver(
+            scriptToFinish = """
+                fetch('$mainUrl/wp-admin/admin-ajax.php', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: 'action=wi_getreleases_pagination&pagenum=1&mypostid=$id'
+                })
+                .then(response => response.text())
+                .then(html => NativeAndroid.onElementFound(html));
+            """,
+            selectorToFinish = "ol.toc_ol"
+        ).getHtml(url)
+
+        val doc = Jsoup.parse(ajaxResponse ?: throw ErrorLoadingException("Can't load chapters"))
         val items = doc.select("ol.toc_ol > li")
         val data = items.mapIndexedNotNull { index, element ->
             val aHeader = element.selectFirst("> a")

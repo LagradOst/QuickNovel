@@ -5,6 +5,7 @@ import com.lagradost.quicknovel.HeadMainPageResponse
 import com.lagradost.quicknovel.LoadResponse
 import com.lagradost.quicknovel.MainAPI
 import com.lagradost.quicknovel.R
+import com.lagradost.quicknovel.ReleaseStatus
 import com.lagradost.quicknovel.SearchResponse
 import com.lagradost.quicknovel.fixUrl
 import com.lagradost.quicknovel.fixUrlNull
@@ -67,7 +68,7 @@ object ReadhiveProvider : MainAPI() {
         val document = app.get(url).document
         val returnValue = document.select("a.peer, a.col-span-2").mapNotNull { card ->
             val href = card?.attr("href") ?: return@mapNotNull null
-            val title = card.selectFirst("img")?.attr("alt") ?: return@mapNotNull null
+            val title = card.selectFirst("img")?.attr("alt")?.replace("thumbnail", "")?.trim() ?: return@mapNotNull null
             newSearchResponse(
                 name = title,
                 url = href
@@ -103,7 +104,7 @@ object ReadhiveProvider : MainAPI() {
             ).joinToString("\n") { p -> p.text() }
 
             this.author = infoDiv.selectFirst("span.leading-7")?.text() ?: ""
-
+            this.status = ReleaseStatus.Ongoing
             this.tags =
                 infoDiv.select("section.relative.grid.grid-cols-1.lg\\:grid-areas-series__body.lg\\:grid-cols-series.gap-x-4.px-4.py-2.sm\\:px-8 > div.lg\\:grid-in-info > div > a")
                     .mapNotNull {

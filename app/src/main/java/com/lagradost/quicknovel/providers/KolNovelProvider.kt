@@ -1,11 +1,13 @@
 package com.lagradost.quicknovel.providers
 
+import android.net.Uri
 import com.lagradost.quicknovel.*
+import java.net.URLEncoder
 import java.util.*
 
 object KolNovelProvider : MainAPI() {
     override val name = "KolNovel"
-    override val mainUrl = "https://free.kolnovel.com"
+    override val mainUrl = "https://kolnovel.com"
     override val iconId = R.drawable.icon_kolnovel
 
     override val hasMainPage = true
@@ -32,7 +34,6 @@ object KolNovelProvider : MainAPI() {
         "ما بعد الكارثة" to "after-the-disaster",
         "مغامرة" to "adventure",
         "ميكا" to "mechanical",
-        "ناض" to "%d9%86%d8%a7%d8%b6",
         "ناضج" to "mature",
         "ياباني" to "japanese",
         "دراما" to "drama",
@@ -54,8 +55,7 @@ object KolNovelProvider : MainAPI() {
         "Xuanhuan" to "xuanhuan",
     )
 
-    override val orderBys: List<Pair<String, String>>
-        get() = listOf(
+    override val orderBys: List<Pair<String, String>> = listOf(
             "إفتراضي" to "",
             "A-Z" to "title",
             "Z-A" to "titlereverse",
@@ -64,9 +64,7 @@ object KolNovelProvider : MainAPI() {
             "رائج" to "popular",
         )
 
-
-    override val mainCategories: List<Pair<String, String>>
-        get() = listOf(
+    override val mainCategories: List<Pair<String, String>> = listOf(
             "الكل" to "",
             "Ongoing" to "ongoing",
             "Hiatus" to "hiatus",
@@ -81,13 +79,12 @@ object KolNovelProvider : MainAPI() {
     ): HeadMainPageResponse {
         val url = "$mainUrl/series/?page=$page${if(tag.isNullOrBlank()) "" else "&genre%5B%5D=$tag"}${if(mainCategory.isNullOrBlank()) "" else "&status=$mainCategory"}${if(orderBy.isNullOrBlank()) "" else "&order=$orderBy"}"
         val document = app.get(url).document
-        val returnValue = document.select("div.listupd > article.maindet > div.inmain").mapNotNull { h ->
-            val imageHeader = h.selectFirst("a.tip")
-
-            val cUrl = imageHeader?.attr("href") ?: return@mapNotNull null
-            val name = imageHeader.attr("title")
+        val returnValue = document.select("div.kol-series-archive__grid > article").mapNotNull { h ->
+            val a = h.selectFirst("a[title]")
+            val cUrl = a?.attr("href") ?: return@mapNotNull null
+            val name = a.attr("title")
             newSearchResponse(name = name, url = cUrl) {
-                posterUrl = imageHeader.selectFirst("img")?.attr("src")
+                posterUrl = h.selectFirst("img")?.attr("src")
             }
         }
         return HeadMainPageResponse(url, returnValue)
@@ -99,41 +96,69 @@ object KolNovelProvider : MainAPI() {
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val document = app.get("$mainUrl/?s=$query").document
-        return document.select("div.listupd > article.maindet > div.inmain").mapNotNull { h ->
-            val imageHeader = h.selectFirst("a.tip")
-
-            val cUrl = imageHeader?.attr("href") ?: return@mapNotNull null
-            val name = imageHeader.attr("title")
+        val document = app.get("$mainUrl/?s=${URLEncoder.encode(query, "UTF-8")}&post_type=series").document
+        return document.select("div.kol-series-archive__grid > article").mapNotNull { h ->
+            val a = h.selectFirst("a[title]")
+            val cUrl = a?.attr("href") ?: return@mapNotNull null
+            val name = a.attr("title")
             newSearchResponse(name = name, url = cUrl) {
-                posterUrl = imageHeader.selectFirst("img")?.attr("src")
+                posterUrl = h.selectFirst("img")?.attr("src")
             }
         }
     }
 
     override suspend fun load(url: String): LoadResponse {
         val document = app.get(url).document
-        val name = document.select("h1.entry-title").text()
-        val authors = document.select("div.serl:contains(الكاتب)").text().replace("الكاتب","")
+        val name = document.selectFirst("h1.kol-series-dossier__title, h1.entry-title")?.text()?.trim() ?: "Unknown"
 
-        val data: ArrayList<ChapterData> = ArrayList()
-        val chapterHeaders = document.select("li[data-id] > a")//.eplister ul
-        for (c in chapterHeaders) {
-            val cUrl = c.attr("href")
-            val cName = c.select("div.epl-title").text() + ":" + c.select("div.epl-num").text()
-            val added = c.select("div.epl-date").text()
-            val views = null
-            data.add(ChapterData(cName, cUrl, added, views))
+        val chapters = mutableListOf<ChapterData>()
+        
+        var currentPage = 1
+        var totalPages = 1
+        
+        val volumeDetails = document.selectFirst("details.kol-series-editorial__volume")
+        if (volumeDetails != null) {
+            totalPages = volumeDetails.attr("data-kol-volume-pages").toIntOrNull() ?: 1
         }
-        data.reverse()
 
-        return newStreamResponse(url = url, name = name, data = data) {
-            author = authors
-            tags = document.select("div.genxed a").map { it.text() }
-            posterUrl = document.select("div.sertothumb > img").attr("src")
-            synopsis = document.select("div.entry-content p:first-of-type").text()
-            setStatus(document.selectFirst("div.sertoinfo > div.sertostat > span")?.text()?.lowercase(Locale.getDefault()))
-            score = Score.from10(document.selectFirst("div.rating > strong")?.text()?.replace("درجة", ""))
+        val baseUrl = url.removeSuffix("/")
+
+        //the site does the same, is fast, trust
+        while (currentPage <= totalPages) {
+            val pageDoc = if (currentPage == 1) {
+                document
+            } else {
+                app.get("$baseUrl/?chapter_volume=__kol_all__&chapter_order=newest&chapter_page=$currentPage#chapters").document
+            }
+
+            pageDoc.select("li.kol-series-chapter").forEach { c->
+                val a = c.selectFirst("a.kol-series-chapter__link") ?: return@forEach
+                val num = c.selectFirst("span.kol-series-chapter__numeral")?.text()?.trim() ?: ""
+                val title = c.selectFirst("span.kol-series-chapter__title-copy")?.text()?.trim() ?: ""
+                val cName = if (num.isNotBlank() && title.isNotBlank()) "Ch. $num - $title" else (title.ifBlank { "Chapter $num" })
+                val added = c.selectFirst("time.kol-series-chapter__date")?.text()?.trim()
+                chapters.add(
+                    newChapterData(cName, a.attr("href")) {
+                        this.dateOfRelease = added
+                    }
+                )
+            }
+            currentPage++
+        }
+
+        chapters.reverse()
+
+        return newStreamResponse(url = url, name = name, data = chapters) {
+            this.author = document.selectFirst("p.kol-series-dossier__byline a")?.text()?.trim()
+            this.tags = document.select("p.kol-series-dossier__genres a, p.kol-series-dossier__origin a").mapNotNull { it.text().takeIf { t -> t.isNotBlank() } }
+            posterUrl = fixUrlNull(document.selectFirst("div.kol-series-dossier__cover img, figure.cover img")?.let { it.attr("data-src").ifBlank { it.attr("src") } })
+            synopsis = document.selectFirst("div.kol-series-dossier__prose, div.entry-content p:first-of-type")?.text()
+            
+            val statusText = document.selectFirst("div.kol-series-dossier__ledger-status dd")?.text()
+            setStatus(statusText)
+
+            val scoreText = document.selectFirst("strong[data-kol-rating-average]")?.text()
+            score = Score.from5(scoreText)
         }
     }
 }

@@ -159,11 +159,11 @@ open class AllNovelAPI : MainAPI() {
                 app.get("$mainUrl/search?keyword=$query", headers =  movilUserAgent).document
             else
                 app.get("$mainUrl/search?keyword=$query").document// AJAX, MIGHT ADD QUICK SEARCH
-        return document.select("#list-page>.archive>.list>.row").mapNotNull { h ->
-            val title = h.selectFirst(">div>div>.truyen-title>a")
+        return document.select("#list-page>.archive>.list>.row, div.ul-list1 > div.li-row").mapNotNull { h ->
+            val title = h.selectFirst(">div>div>.truyen-title>a, div.pic > a")
                 ?: h.selectFirst(">div>div>.novel-title>a") ?: return@mapNotNull null
-            newSearchResponse(title.text(), title.attr("href") ?: return@mapNotNull null) {
-                posterUrl = fixUrlNull(h.selectFirst(">div>div>img")?.attr("src")?.fullPosterFix())
+            newSearchResponse(title.attr("title").ifEmpty { title.text() }, title.attr("href")) {
+                posterUrl = fixUrlNull(h.selectFirst(">div>div>img, img")?.attr("src")?.fullPosterFix())
             }
         }
     }
@@ -171,9 +171,9 @@ open class AllNovelAPI : MainAPI() {
     override suspend fun load(url: String): LoadResponse {
         val document = app.get(url).document
         val name =
-            document.selectFirst("h3.title")?.text() ?: throw ErrorLoadingException("invalid name")
+            document.selectFirst("h3.title, h3.tit")?.text() ?: throw ErrorLoadingException("invalid name")
 
-        val dataNovelId = document.select("#rating").attr("data-novel-id")
+        val dataNovelId = document.select("#rating, div.score").attr("data-novel-id")
         val ajaxUrl = "$mainUrl/$ajaxUrl?novelId=$dataNovelId"
         val chapterData = app.get(ajaxUrl).document
 
@@ -202,16 +202,21 @@ open class AllNovelAPI : MainAPI() {
             author = infoDivs.find { it.text().contains("Author:") }?.selectFirst("a")?.text()
             tags = infoDivs.find { it.text().contains("Genre") }?.select("a")?.mapNotNull { it.text().takeIf { t -> t.trim().isNotBlank() } }
 
-            val imgElement = document.selectFirst("div.book img")
+            val imgElement = document.selectFirst("div.book img, div.pic > img")
             posterUrl = fixUrlNull(
                 imgElement?.attr("src").takeIf { !it.isNullOrBlank() }  ?: imgElement?.attr("data-src")
             )
-            synopsis = document.selectFirst("div.desc-text")?.text()
+            synopsis = document.selectFirst("div.desc-text, div#novel-summary-inner")?.text()
 
             peopleVoted =
-                document.selectFirst(" div.small > em > strong:nth-child(3) > span")?.text()
+                document.selectFirst("div.small > em > strong:nth-child(3) > span")?.text()
                     ?.toIntOrNull() ?: 0
-            score = Score.from10(document.selectFirst("div.small > em > strong:nth-child(1) > span")?.text())
+            if (peopleVoted == 0) {
+                val voteText = document.selectFirst("p.vote.vote-summary")?.text() ?: ""
+                peopleVoted = Regex("""\(\s*(\d+)\s+vote[sd]?\s*\)""").find(voteText)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+            }
+            val rawScore = document.selectFirst("div.small > em > strong:nth-child(1) > span")?.text()
+            score = if(rawScore.isNullOrBlank()) Score.from5(document.select("div.socre > ul > li.active").size) else Score.from10(rawScore)
 
             setStatus(infoDivs.find { it.text().contains("Status:") }?.selectFirst("a")?.text())
         }

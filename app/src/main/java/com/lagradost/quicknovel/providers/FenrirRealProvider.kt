@@ -12,6 +12,7 @@ import com.lagradost.quicknovel.setStatus
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.quicknovel.ErrorLoadingException
 import com.lagradost.quicknovel.UserReview
+import com.lagradost.quicknovel.mvvm.logError
 import com.lagradost.quicknovel.network.WebViewResolver
 import com.lagradost.quicknovel.newChapterData
 import com.lagradost.quicknovel.newReview
@@ -185,11 +186,18 @@ object FenrirRealProvider : MainAPI() {
 
     override suspend fun loadHtml(url: String): String? {
         //WebView is mandatory because it uses dynamic cookies for each chapter, which require a real browser environment instead of a plain OkHttp request
-        val response = WebViewResolver(selectorToFinish = "div[id^='reader-area-'] > p:nth-child(7)").getHtml(url)
-        val chapterHtml = Jsoup.parse(response ?: throw ErrorLoadingException("Can't load chapter"))
-        chapterHtml.select("script, style, iframe, svg, noscript").remove()
-        chapterHtml.select("[aria-hidden=\"true\"], [aria-label='Advertisement'], [role='complementary']").remove()
-        return chapterHtml.selectFirst("div[id^='reader-area-']")?.html()
+        repeat(2){
+            try {
+                val response = WebViewResolver(selectorToFinish = "div[id^='reader-area-'] > p:nth-child(7)").getHtml(url)
+                val chapterHtml = Jsoup.parse(response ?: throw ErrorLoadingException("Can't load chapter"))
+                chapterHtml.select("script, style, iframe, svg, noscript").remove()
+                chapterHtml.select("[aria-hidden=\"true\"], [aria-label='Advertisement'], [role='complementary']").remove()
+                return chapterHtml.selectFirst("div[id^='reader-area-']")?.html()
+            }catch (e: Exception){
+                logError(e)
+            }
+        }
+        return null
     }
 
 
