@@ -16,6 +16,7 @@ import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.setStatus
 import org.jsoup.nodes.Document
 import android.net.Uri
+import java.net.URLEncoder
 
 object GalaxyNovelsProvider : GalaxyNovelsAPI()
 
@@ -25,8 +26,8 @@ open class GalaxyNovelsAPI : MainAPI() {
     override val lang = "ar"
     override val iconId = R.drawable.icon_galaxynovels
     override val hasMainPage = true
-    override val rateLimitTime = 500L
-
+    override val rateLimitTime = 2000L
+    override val usesCloudFlareKiller = true
     override val orderBys = listOf(
         "Most Popular" to "popular",
         "Newest" to "new",
@@ -40,12 +41,12 @@ open class GalaxyNovelsAPI : MainAPI() {
     )
 
     private fun parseNovels(document: Document): List<SearchResponse> {
-        return document.select("article.wor-novel-card").mapNotNull { el ->
-            val titleEl = el.selectFirst("h3 a") ?: return@mapNotNull null
+        return document.select("article.wor-novel-card, article.wor_novel").mapNotNull { el ->
+            val titleEl = el.selectFirst("h3 a, h2 a") ?: return@mapNotNull null
             val name = titleEl.text().trim()
             val url = titleEl.attr("href")
             val img = el.selectFirst("img.wor-cover-img")
-            val posterUrl = fixUrlNull(img?.attr("data-src"))
+            val posterUrl = fixUrlNull(img?.attr("src"))
 
             newSearchResponse(name, url) {
                 this.posterUrl = posterUrl
@@ -70,7 +71,7 @@ open class GalaxyNovelsAPI : MainAPI() {
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val url = "$mainUrl/?s=${Uri.encode(query.trim()).replace("%20", "+")}"
+        val url = "$mainUrl/?s=${Uri.encode(query)}"//URLEncoder.encode(query, "UTF-8")
         val document = app.get(url).document
         return parseNovels(document)
     }
@@ -80,22 +81,25 @@ open class GalaxyNovelsAPI : MainAPI() {
         val title = document.selectFirst("h1")?.text()?.trim() ?: throw ErrorLoadingException("Title not found")
 
         val chapters = mutableListOf<ChapterData>()
-        val indexUrl = document.selectFirst("[data-wor-chapters-container]")
-            ?.attr("data-index-url")?.let { fixUrl(it) }
-
-        if (indexUrl != null) {
+        val chUrlContainer = document.selectFirst("[data-wor-chapters-container]")
+        if(chUrlContainer != null){
+            val chsUrl = "$mainUrl/wp-content/uploads/wor-reader-cache/chapters/packs/novel-" +
+                    chUrlContainer.attr("data-novel-id") +"-"+
+                    chUrlContainer.attr("data-rendered-index-version")+".json"
             runCatching {
-                val index = app.get(indexUrl).parsed<ChaptersIndexJson>()
+                val index = app.get(chsUrl).parsed<ChaptersIndexJson>()
                 index.chapters.forEach { ch ->
-                    chapters.add(newChapterData(
+                    chapters.add(
+                        newChapterData(
                         ch.label + (if (ch.title.isNullOrBlank()) "" else ": ${ch.title}"),
-                        "${url.removeSuffix("/")}/chapter-${ch.id}/"
+                        ch.url ?: ""
                     ) {
                         dateOfRelease = ch.dateIso
                     })
                 }
             }
         }
+
 
         if (chapters.isEmpty()) {
             document.select("article.wor-novel-chapter-item").forEach { el ->
@@ -120,21 +124,10 @@ open class GalaxyNovelsAPI : MainAPI() {
     }
 
     override suspend fun loadHtml(url: String): String? {
-        val chapterId = Regex("chapter-(\\d+)").find(url)?.groupValues?.get(1)
-        if (chapterId != null) {
-            val apiUrl = "$mainUrl/wp-json/wor-reader-app/v1/chapters/$chapterId"
-            runCatching {
-                val response = app.get(apiUrl).parsed<ChapterContentResponseJson>()
-                if (response.data?.contentHtml?.isNotBlank() == true) {
-                    return response.data.contentHtml
-                }
-            }
-        }
-
         val document = app.get(url).document
-        val content = document.selectFirst("article.wor-chapter-content, .wor-chapter-text, .entry-content")
+        val content = document.selectFirst("article.wor-chapter-content, .wor-chapter-text, .entry-content, div.wor-reader-text-surface")
         content?.select("script, style, .ads, .adsbygoogle, iframe")?.remove()
-        return content?.html()
+        return content?.html()?.replace("galaxynovels.com", "", true)
     }
 
     data class ChaptersIndexJson(
@@ -145,7 +138,8 @@ open class GalaxyNovelsAPI : MainAPI() {
         @JsonProperty("id") val id: Int,
         @JsonProperty("label") val label: String,
         @JsonProperty("title") val title: String? = null,
-        @JsonProperty("date_iso") val dateIso: String? = null
+        @JsonProperty("date_iso") val dateIso: String? = null,
+        @JsonProperty("url") val url: String? = null
     )
 
     data class ChapterContentResponseJson(

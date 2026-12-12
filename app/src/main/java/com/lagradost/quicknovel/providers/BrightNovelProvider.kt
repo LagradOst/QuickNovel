@@ -98,14 +98,14 @@ object BrightNovelProvider : MainAPI() {
         val novel = this
         return newSearchResponse(
             name = novel.title,
-            url = "$mainUrl/series/${novel.slug}"
+            url = "$mainUrl/series/${novel.slug.replace(" ", "-")}"
         ) {
             posterUrl = fixUrlNull(novel.cover?.url)
         }
     }
 
     override suspend fun load(url: String): LoadResponse {
-        val res = app.get(url)
+        val res = app.get(url, timeout = 120)
         val document = res.document
         val dataPage = document.selectFirst("div#app")?.attr("data-page")
             ?: throw Exception("Data page not found")

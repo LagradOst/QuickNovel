@@ -53,10 +53,10 @@ object LightNovelTranslationsProvider: MainAPI() {
         for(i in range){
             url = "$mainUrl/read/page/$i?sortby=$mainCategory&status=$tag"
             val document = app.get(url).document
-             novels.addAll( document.select("div.read_list-story-item").mapNotNull { el ->
-                val link = el.selectFirst(".item_thumb a") ?: return@mapNotNull null
-                val img = el.selectFirst(".item_thumb img")?.attr("src")
-                val title = link.attr("title")
+             novels.addAll( document.select("article.read_list-story-item").mapNotNull { el ->
+                val link = el.selectFirst("a") ?: return@mapNotNull null
+                val img = el.selectFirst("img")?.attr("src")
+                val title = link.attr("aria-label")
                 val href = link.attr("href")
 
                 newSearchResponse(name = title, url = href) {
@@ -115,13 +115,13 @@ object LightNovelTranslationsProvider: MainAPI() {
         val response = app.post("$mainUrl/read", data = formData)
         val document = response.document
 
-        return document.select("div.read_list-story-item").mapNotNull { el ->
-            val link = el.selectFirst(".item_thumb a") ?: return@mapNotNull null
-            val img = el.selectFirst(".item_thumb img")?.attr("src")
-            val title = link.attr("title").orEmpty()
-            val href = link.attr("href").orEmpty()
+        return document.select("article.read_list-story-item").mapNotNull { el ->
+            val link = el.selectFirst("a") ?: return@mapNotNull null
+            val img = el.selectFirst("img")?.attr("src")
+            val title = link.attr("aria-label")
+            val href = link.attr("href")
 
-            newSearchResponse(title, href) {
+            newSearchResponse(name = title, url = href) {
                 posterUrl = fixUrlNull(img)
             }
         }
