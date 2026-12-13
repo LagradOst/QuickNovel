@@ -190,15 +190,6 @@ object NovelaEnEspanolProvider : MainAPI() {
         val content = document.selectFirst(".js-full-content") ?: throw ErrorLoadingException("No se encontró el texto del capítulo.")
         content.select("script, noscript, style, ins, iframe").remove()
         content.selectFirst("h2")?.remove()
-        content.selectFirst("h3:matches(Leer .+ en Español)")?.let { h3 ->
-            var next = h3.nextElementSibling()
-            while (next != null) {
-                val toRemove = next
-                next = next.nextElementSibling()
-                toRemove.remove()
-            }
-            h3.remove()
-        }
         return content.html()
     }
 }

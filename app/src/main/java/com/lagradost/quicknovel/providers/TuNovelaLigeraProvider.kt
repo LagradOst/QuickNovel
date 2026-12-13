@@ -207,18 +207,7 @@ object TuNovelaLigeraProvider : MainAPI() {
         val doc = app.get(url).document
         val content = doc.select("div.entry-content_wrap").first()
             ?: throw ErrorLoadingException("TuNovelaLigera: no se encontró el texto del capítulo.")
-
         content.select("script, noscript, style, ins, iframe").remove()
-        content.select("h2").first()?.remove()
-        content.selectFirst("h3:matches(Leer .+ en Español)")?.let { h3->
-            var next = h3.nextElementSibling()
-            while (next != null) {
-                val toRemove = next
-                next = next.nextElementSibling()
-                toRemove.remove()
-            }
-            h3.remove()
-        }
         return content.html()
     }
 }
