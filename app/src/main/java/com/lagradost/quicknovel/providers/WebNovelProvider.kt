@@ -16,6 +16,7 @@ import com.lagradost.quicknovel.newSearchResponse
 import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.setStatus
 import com.lagradost.quicknovel.util.AppUtils.parseJson
+import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import java.net.URLEncoder
 
@@ -86,11 +87,6 @@ object WebNovelProvider : MainAPI() {
         return if (!s.isNullOrBlank()) s.trim() else null
     }
 
-    private fun ratingFromText(t: String?): String? {
-        if (t.isNullOrBlank()) return null
-        return Regex("\\d+\\.\\d+|\\d+").find(t)?.value
-    }
-
     override suspend fun loadMainPage(
         page: Int,
         mainCategory: String?,
@@ -104,7 +100,6 @@ object WebNovelProvider : MainAPI() {
             val bookId = b.bookId?.toString() ?: return@forEach
             val title = b.bookName ?: return@forEach
             val cover = "https://book-pic.webnovel.com/bookcover/$bookId?imageMogr2/thumbnail/150x&imageId=${b.coverUpdateTime ?: ""}"
-            val score = b.totalScore?.toString()
             items.add(
                 newSearchResponse(title, "$mainUrl/book/$bookId") {
                     posterUrl = fixUrlNull(cover)
@@ -151,7 +146,9 @@ object WebNovelProvider : MainAPI() {
 
 
     override suspend fun load(url: String): LoadResponse {
-        val document = app.get(url).document
+        val text = app.get(url).textLarge
+        val cleanedText = text.replace(Regex("(?s)<(script|style|iframe|noscript|svg|section)\\b.*?>.*?</\\1>"), "")
+        val document = Jsoup.parse(cleanedText)
         val title = getMetaContent(document, "og:title")
             ?: document.selectFirst("h1")?.text()
             ?: throw ErrorLoadingException("Title not found")
