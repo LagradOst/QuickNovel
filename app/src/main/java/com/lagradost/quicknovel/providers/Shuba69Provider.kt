@@ -1,5 +1,6 @@
 package com.lagradost.quicknovel.providers
 
+import com.lagradost.nicehttp.NiceResponse
 import com.lagradost.quicknovel.ChapterData
 import com.lagradost.quicknovel.ErrorLoadingException
 import com.lagradost.quicknovel.HeadMainPageResponse
@@ -16,6 +17,7 @@ import com.lagradost.quicknovel.newReview
 import com.lagradost.quicknovel.newSearchResponse
 import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.setStatus
+import okhttp3.Response
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import java.nio.charset.Charset
@@ -43,7 +45,7 @@ object Shuba69Provider : MainAPI() {
     ): HeadMainPageResponse {
         val url = "$mainUrl/novels/monthvisit_0_0_$page.htm"
         val res = app.get(url, headers = cloudflareHeaders(waitSelector = "ul#article_list_content"))
-        return HeadMainPageResponse(url, Jsoup.parse(String(res.body.bytes(), gbkCharset)).select("ul#article_list_content li").mapNotNull { li ->
+        return HeadMainPageResponse(url, getBody(res).select("ul#article_list_content li").mapNotNull { li ->
             val titleEl = li.selectFirst("div.newnav h3 a") ?: return@mapNotNull null
             val title = titleEl.text().trim()
             val href = titleEl.attr("href")
@@ -66,7 +68,7 @@ object Shuba69Provider : MainAPI() {
             allowRedirects = true
         )
 
-        return Jsoup.parse(String(response.body.bytes(), gbkCharset)).select("div.newbox ul li").mapNotNull { li ->
+        return getBody(response).select("div.newbox ul li").mapNotNull { li ->
             val titleEl = li.selectFirst("h3 a:last-child") ?: return@mapNotNull null
             val title = titleEl.text().trim()
             val href = titleEl.attr("href")
@@ -80,7 +82,7 @@ object Shuba69Provider : MainAPI() {
 
     override suspend fun load(url: String): LoadResponse {
         val res = app.get(url, headers = cloudflareHeaders(waitSelector = "div.booknav2"))
-        val document = Jsoup.parse(String(res.body.bytes(), gbkCharset))
+        val document = getBody(res)
 
         val title = document.selectFirst("div.booknav2 h1 a")?.text()?.trim()
             ?: getMetaContent(document, "og:novel:book_name")
@@ -94,7 +96,7 @@ object Shuba69Provider : MainAPI() {
         if (bookId != null) {
             val r = app.get("$mainUrl/$bookId/")
             if (r.isSuccessful) {
-                val elements = Jsoup.parse(String(r.body.bytes(), gbkCharset)).select("div#catalog ul li a")
+                val elements = getBody(r).select("div#catalog ul li a")
                 for (i in elements.size - 1 downTo 0) {
                     val a = elements[i]
                     val chUrl = fixUrl(a.attr("href"))
@@ -147,8 +149,13 @@ object Shuba69Provider : MainAPI() {
 
     override suspend fun loadHtml(url: String): String? {
         val res = app.get(url, headers = cloudflareHeaders(waitSelector = "div.txtnav"))
-        val content = Jsoup.parse(String(res.body.bytes(), gbkCharset)).selectFirst("div.txtnav") ?: return null
+        val content = getBody(res).selectFirst("div.txtnav") ?: return null
         content.select("h1, div.txtinfo, div.bottom-ad, div.bottem2, .visible-xs, script, style, ins, iframe, [class*=ads], [id*=ads]").remove()
         return content.html()
+    }
+
+    private fun getBody(response: NiceResponse): Document{
+        val bytes = response.body.bytes()
+        return Jsoup.parse(String(bytes, gbkCharset))
     }
 }
