@@ -199,7 +199,7 @@ object TuNovelaLigeraProvider : MainAPI() {
             this.author = author
             this.synopsis = summary.ifBlank { null }
             this.tags = genres.ifEmpty { null }
-            status?.let { setStatus(it) }
+            setStatus(status)
         }
     }
 
@@ -210,17 +210,15 @@ object TuNovelaLigeraProvider : MainAPI() {
 
         content.select("script, noscript, style, ins, iframe").remove()
         content.select("h2").first()?.remove()
-        content.select("h3").forEach { h3 ->
-            if (Regex("Leer .+ en Español", RegexOption.IGNORE_CASE).matches(h3.text().trim())) {
-                var next = h3.nextElementSibling()
-                while (next != null) {
-                    val toRemove = next
-                    next = next.nextElementSibling()
-                    toRemove.remove()
-                }
-                h3.remove()
+        content.selectFirst("h3:matches(Leer .+ en Español)")?.let { h3->
+            var next = h3.nextElementSibling()
+            while (next != null) {
+                val toRemove = next
+                next = next.nextElementSibling()
+                toRemove.remove()
             }
+            h3.remove()
         }
-        return content.html().ifEmpty { "" }
+        return content.html()
     }
 }

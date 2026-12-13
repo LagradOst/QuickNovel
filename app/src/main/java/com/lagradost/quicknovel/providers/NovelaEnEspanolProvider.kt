@@ -7,6 +7,7 @@ import com.lagradost.quicknovel.HeadMainPageResponse
 import com.lagradost.quicknovel.LoadResponse
 import com.lagradost.quicknovel.MainAPI
 import com.lagradost.quicknovel.R
+import com.lagradost.quicknovel.ReleaseStatus
 import com.lagradost.quicknovel.SearchResponse
 import com.lagradost.quicknovel.fixUrlNull
 import com.lagradost.quicknovel.newChapterData
@@ -176,11 +177,11 @@ object NovelaEnEspanolProvider : MainAPI() {
             this.tags = genres
 
             val statusSpan = document.select(".cat-status span").first()
-            setStatus(if (statusSpan?.hasClass("completed") == true) {
-                "Complete"
-            } else if (statusSpan?.hasClass("ongoing") == true) {
-                "Ongoing"
-            } else null)
+            this.status = if (statusSpan?.hasClass("completed") == true) {
+                ReleaseStatus.Completed
+            } else {
+                ReleaseStatus.Ongoing
+            }
         }
     }
 
@@ -189,16 +190,14 @@ object NovelaEnEspanolProvider : MainAPI() {
         val content = document.selectFirst(".js-full-content") ?: throw ErrorLoadingException("No se encontró el texto del capítulo.")
         content.select("script, noscript, style, ins, iframe").remove()
         content.selectFirst("h2")?.remove()
-        content.select("h3").forEach { h3 ->
-            if (Regex("Leer .+ en Español", RegexOption.IGNORE_CASE).matches(h3.text().trim())) {
-                var next = h3.nextElementSibling()
-                while (next != null) {
-                    val toRemove = next
-                    next = next.nextElementSibling()
-                    toRemove.remove()
-                }
-                h3.remove()
+        content.selectFirst("h3:matches(Leer .+ en Español)")?.let { h3 ->
+            var next = h3.nextElementSibling()
+            while (next != null) {
+                val toRemove = next
+                next = next.nextElementSibling()
+                toRemove.remove()
             }
+            h3.remove()
         }
         return content.html()
     }

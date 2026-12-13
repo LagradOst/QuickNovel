@@ -186,6 +186,6 @@ object MvlempyrProvider : MainAPI() {
         val doc = app.get(url).document
         val content = doc.selectFirst("#chapter > span")
             ?: throw ErrorLoadingException("Empty content or not found")
-        return content.html().ifEmpty { "" }
+        return content.html()
     }
 }
