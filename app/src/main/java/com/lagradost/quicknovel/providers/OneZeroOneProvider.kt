@@ -121,11 +121,7 @@ open class OneZeroOneProvider : MainAPI() {
             this.posterUrl = fixUrlNull(getMetaContent(document, "og:image"))
             this.author = getMetaContent(document, "og:novel:author")
             this.synopsis = getMetaContent(document, "og:description")
-            
-            val status = getMetaContent(document, "og:novel:status")
-            if (status != null) {
-                setStatus(if (status == "連載") "Ongoing" else if (status == "全本") "Complete" else status)
-            }
+            setStatus( getMetaContent(document, "og:novel:status"))
 
             val scriptHtml = document.select("script").html()
             val tagMatch = Regex("""tags:\s*['"]([^'"]+)['"]""").find(scriptHtml)
