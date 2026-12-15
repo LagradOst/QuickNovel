@@ -150,9 +150,9 @@ object LuxonScansProvider : MainAPI() {
 
         val res = app.get(url).parsed<MainPageResponse>()
 
-        return res.data.map { h ->
+        return res.data.mapNotNull { h ->
             newSearchResponse(
-                name = h.title ?: "Unknown",
+                name = h.title ?: return@mapNotNull null,
                 url = "$mainUrl/series/novels/${h.serieSlug}"
             ) {
                 posterUrl = fixUrlNull(h.thumbnail)
