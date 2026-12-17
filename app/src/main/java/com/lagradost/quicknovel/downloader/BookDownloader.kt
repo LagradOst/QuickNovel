@@ -835,7 +835,7 @@ object BookDownloader {
             if (waitForAction(handle)) {
                 return
             }
-            downloadEpubFromLoad(loadData = response.loadData, handle = handle)
+            downloadEpubFromLoad(response = response, handle = handle)
         }
     }
 
@@ -923,9 +923,10 @@ object BookDownloader {
         setDone(response = response, handle = handle)
     }
 
-    private suspend fun downloadEpubFromLoad(loadData: ImmutableLoadData, handle: BookHandle) {
+    private suspend fun downloadEpubFromLoad(response: ImmutableSearchResponse, handle: BookHandle) {
+        val loadData = response.loadData ?: return
         var links = ExtractorApi.extract(
-            (loadData.downloadLinks ?: emptyList()) + (loadData.downloadLinks ?: emptyList())
+            (loadData.downloadExtractLinks ?: emptyList()) + (loadData.downloadLinks ?: emptyList())
         )
         links = links.sortedByDescending { it.kbPerSec }
         var lastError: Throwable? = null
@@ -994,6 +995,9 @@ object BookDownloader {
                     return
                 }
             }
+
+            setDone(response = response, handle = handle)
+            return
         }
 
         lastError?.let(::logError)
