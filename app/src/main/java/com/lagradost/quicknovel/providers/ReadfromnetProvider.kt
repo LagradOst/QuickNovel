@@ -2,6 +2,7 @@ package com.lagradost.quicknovel.providers
 
 import com.lagradost.nicehttp.NiceResponse
 import com.lagradost.quicknovel.*
+import okhttp3.Response
 import org.jsoup.Jsoup
 import java.io.ByteArrayInputStream
 import java.util.zip.GZIPInputStream
@@ -1383,7 +1384,7 @@ open class ReadfromnetAPI : MainAPI() {
 
     fun parseResponseBody(res: NiceResponse): String {
         val bytes = res.body.bytes()
-        res.document //close NiceResponse
+        res.okhttpResponse.close()
         return if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
             try {
                 GZIPInputStream(ByteArrayInputStream(bytes)).bufferedReader().use { it.readText() }
