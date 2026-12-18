@@ -127,7 +127,7 @@ object Shuba69Provider : MainAPI() {
             
             val status = getMetaContent(document, "og:novel:status")
             if (status != null) {
-                setStatus(if (status == "連載") "Ongoing" else if (status == "完結") "Complete" else status)
+                setStatus(status)
             } else {
                 document.selectFirst("div.booknav2")?.text()?.let { text ->
                     if (text.contains("連載")) this.status = ReleaseStatus.Ongoing
@@ -155,7 +155,9 @@ object Shuba69Provider : MainAPI() {
     }
 
     private fun getBody(response: NiceResponse): Document{
-        val bytes = response.body.bytes()
-        return Jsoup.parse(String(bytes, gbkCharset))
+        response.okhttpResponse.use {
+            val bytes = it.body.bytes()
+            return Jsoup.parse(String(bytes, gbkCharset))
+        }
     }
 }
