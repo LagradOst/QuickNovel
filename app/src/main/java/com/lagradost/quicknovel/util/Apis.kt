@@ -79,7 +79,7 @@ class Apis {
         val apis: List<MainAPI> = arrayOf(
             //AllProvider(),
             //AllNovelProvider, //now is NovelFull
-            AnnasArchive,
+            //AnnasArchive,
             //ArNoProvider,
             AsianNovelProvider,
             //AzynovelProvider(), // dont exist anymore
