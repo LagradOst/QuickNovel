@@ -24,6 +24,7 @@ object LnMTLProvider : MainAPI() {
     override val iconBackgroundId = R.color.white
     private var allNovels: Array<NovelInfo> = emptyArray()
     private val mutex: Mutex = Mutex()
+    private val spacingRegex = Regex("</w>\\s*(<w\\b[^>]*>)")
     private suspend fun prefetchAllNovels() {
         if (allNovels.isNotEmpty()) return
         mutex.withLock {
@@ -153,7 +154,7 @@ object LnMTLProvider : MainAPI() {
     override suspend fun loadHtml(url: String): String {
         val html = app.get(url).document
         return html.select("sentence.translated")
-            .joinToString("<br>") { it.html().replace(Regex("</w>\\s*(<w\\b[^>]*>)"), "</w>&nbsp;$1")  }
+            .joinToString("<br>") { it.html().replace(spacingRegex, "</w>&nbsp;$1")  }
     }
 
 
