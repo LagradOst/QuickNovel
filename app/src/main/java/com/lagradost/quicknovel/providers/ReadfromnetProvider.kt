@@ -1,5 +1,6 @@
 package com.lagradost.quicknovel.providers
 
+import com.lagradost.nicehttp.NiceResponse
 import com.lagradost.quicknovel.*
 import org.jsoup.Jsoup
 import java.io.ByteArrayInputStream
@@ -1380,7 +1381,9 @@ open class ReadfromnetAPI : MainAPI() {
         )
 
 
-    fun parseResponseBody(bytes: ByteArray): String {
+    fun parseResponseBody(res: NiceResponse): String {
+        val bytes = res.body.bytes()
+        res.document //close NiceResponse
         return if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
             try {
                 GZIPInputStream(ByteArrayInputStream(bytes)).bufferedReader().use { it.readText() }
@@ -1398,7 +1401,7 @@ open class ReadfromnetAPI : MainAPI() {
         tag: String?
     ): HeadMainPageResponse {
         val url = "$mainUrl/$tag/page/$page/"
-        val response = parseResponseBody(app.get(url, headers = baseHeaders).body.bytes())
+        val response = parseResponseBody(app.get(url, headers = baseHeaders))
         val returnValue = Jsoup.parse(response).select("div.box_in").mapNotNull { h ->
             val name = h.selectFirst("h2")?.text() ?: return@mapNotNull null
             val cUrl = h.selectFirst(" div > h2.title > a ")?.attr("href") ?: return@mapNotNull null
@@ -1415,7 +1418,7 @@ open class ReadfromnetAPI : MainAPI() {
     }
 
     override suspend fun loadHtml(url: String): String? {
-        val res = parseResponseBody(app.get(url, headers = baseHeaders).body.bytes())
+        val res = parseResponseBody(app.get(url, headers = baseHeaders))
         val document = Jsoup.parse(res)
         document.select("div.splitnewsnavigation").remove()
         document.select("div.splitnewsnavigation2").remove()
@@ -1423,7 +1426,7 @@ open class ReadfromnetAPI : MainAPI() {
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val document = parseResponseBody(app.get("$mainUrl/build_in_search/?q=$query", headers = baseHeaders).body.bytes())
+        val document = parseResponseBody(app.get("$mainUrl/build_in_search/?q=$query", headers = baseHeaders))
         val headers = Jsoup.parse(document).select("div > article > div.box_in[id='search result']")
         return headers.mapNotNull { h ->
             val name = h.selectFirst(" div > h2.title > a > b")?.text() ?: return@mapNotNull null
@@ -1440,7 +1443,7 @@ open class ReadfromnetAPI : MainAPI() {
     }
 
     override suspend fun load(url: String): LoadResponse? {
-        val res =  parseResponseBody(app.get(url, headers = baseHeaders).body.bytes())
+        val res =  parseResponseBody(app.get(url, headers = baseHeaders))
         val document = Jsoup.parse(res)
         val name =
             document.selectFirst(" h2 ")?.text()?.substringBefore(", page")?.substringBefore("#")
