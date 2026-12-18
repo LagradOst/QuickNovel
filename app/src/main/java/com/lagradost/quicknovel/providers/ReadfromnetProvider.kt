@@ -1,6 +1,9 @@
 package com.lagradost.quicknovel.providers
 
 import com.lagradost.quicknovel.*
+import org.jsoup.Jsoup
+import java.io.ByteArrayInputStream
+import java.util.zip.GZIPInputStream
 
 object ReadfromnetProvider : ReadfromnetAPI()
 
@@ -10,7 +13,6 @@ open class ReadfromnetAPI : MainAPI() {
     override val hasMainPage = true
 
     override val iconId = R.drawable.icon_readfromnet
-
     override val iconBackgroundId = R.color.wuxiaWorldOnlineColor
 
     override val tags = listOf(
@@ -1368,9 +1370,27 @@ open class ReadfromnetAPI : MainAPI() {
     private val baseHeaders = mapOf(
         "user-agent" to "Mozilla/5.0",
         "user-agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
-    )
+        "accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8",
+        "accept-encoding" to "gzip, deflate, br, zstd",
+        "accept-language" to "es-ES,es;q=0.5",
+        "cache-control" to "no-cache",
+        "pragma" to "no-cache",
+        "priority" to "u=0, i",
+        "Cookie" to "bot_verified=passed_154"
+        )
 
 
+    fun parseResponseBody(bytes: ByteArray): String {
+        return if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
+            try {
+                GZIPInputStream(ByteArrayInputStream(bytes)).bufferedReader().use { it.readText() }
+            } catch (e: Exception) {
+                bytes.decodeToString()
+            }
+        } else {
+            bytes.decodeToString()
+        }
+    }
     override suspend fun loadMainPage(
         page: Int,
         mainCategory: String?,
@@ -1378,8 +1398,8 @@ open class ReadfromnetAPI : MainAPI() {
         tag: String?
     ): HeadMainPageResponse {
         val url = "$mainUrl/$tag/page/$page/"
-        val response = app.get(url, headers = baseHeaders).document
-        val returnValue = response.select("div.box_in").mapNotNull { h ->
+        val response = parseResponseBody(app.get(url, headers = baseHeaders).body.bytes())
+        val returnValue = Jsoup.parse(response).select("div.box_in").mapNotNull { h ->
             val name = h.selectFirst("h2")?.text() ?: return@mapNotNull null
             val cUrl = h.selectFirst(" div > h2.title > a ")?.attr("href") ?: return@mapNotNull null
 
@@ -1395,15 +1415,16 @@ open class ReadfromnetAPI : MainAPI() {
     }
 
     override suspend fun loadHtml(url: String): String? {
-        val document = app.get(url, headers = baseHeaders).document
+        val res = parseResponseBody(app.get(url, headers = baseHeaders).body.bytes())
+        val document = Jsoup.parse(res)
         document.select("div.splitnewsnavigation").remove()
         document.select("div.splitnewsnavigation2").remove()
         return  document.selectFirst("#textToRead")?.html()
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val document = app.get("$mainUrl/build_in_search/?q=$query", headers = baseHeaders).document
-        val headers = document.select("div > article > div.box_in[id='search result']")
+        val document = parseResponseBody(app.get("$mainUrl/build_in_search/?q=$query", headers = baseHeaders).body.bytes())
+        val headers = Jsoup.parse(document).select("div > article > div.box_in[id='search result']")
         return headers.mapNotNull { h ->
             val name = h.selectFirst(" div > h2.title > a > b")?.text() ?: return@mapNotNull null
             val cUrl = fixUrlNull( h.selectFirst(" div > h2.title > a ")?.attr("href"))?:""
@@ -1419,7 +1440,8 @@ open class ReadfromnetAPI : MainAPI() {
     }
 
     override suspend fun load(url: String): LoadResponse? {
-        val document =app.get(url, headers =baseHeaders).document
+        val res =  parseResponseBody(app.get(url, headers = baseHeaders).body.bytes())
+        val document = Jsoup.parse(res)
         val name =
             document.selectFirst(" h2 ")?.text()?.substringBefore(", page")?.substringBefore("#")
                 ?: return null
