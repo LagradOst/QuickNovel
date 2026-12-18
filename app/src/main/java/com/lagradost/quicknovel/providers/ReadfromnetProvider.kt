@@ -1385,7 +1385,6 @@ open class ReadfromnetAPI : MainAPI() {
     fun parseResponseBody(res: NiceResponse): String {
         return res.okhttpResponse.use {
             val bytes = res.body.bytes()
-            res.okhttpResponse.close()
             if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
                 try {
                     GZIPInputStream(ByteArrayInputStream(bytes)).bufferedReader().use { it.readText() }
