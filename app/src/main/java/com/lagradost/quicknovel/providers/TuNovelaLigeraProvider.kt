@@ -92,13 +92,11 @@ object TuNovelaLigeraProvider : MainAPI() {
         orderBy: String?,
         tag: String?
     ): HeadMainPageResponse {
-        val order = orderBy ?: "rating"
-        val genre = tag ?: ""
-        val isNotRating = order != "rating"
+        val isNotRating = orderBy != "rating"
 
         val doc = if (isNotRating) {
             val pageStr = if (page > 1) "page/$page/" else ""
-            app.get("$mainUrl/novelas/$pageStr?m_orderby=$order").document
+            app.get("$mainUrl/novelas/$pageStr?m_orderby=$orderBy").document
         } else {
             val form = mutableMapOf(
                 "action" to "madara_load_more",
@@ -106,7 +104,7 @@ object TuNovelaLigeraProvider : MainAPI() {
                 "template" to "madara-core/content/content-archive",
                 "vars[post_type]" to "wp-manga"
             )
-            if (genre.isNotBlank()) form["vars[wp-manga-genre]"] = genre
+            if (tag!!.isNotBlank()) form["vars[wp-manga-genre]"] = tag
             app.post("$mainUrl/wp-admin/admin-ajax.php", data = form).document
         }
 
