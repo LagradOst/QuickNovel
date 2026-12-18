@@ -153,7 +153,7 @@ object LnMTLProvider : MainAPI() {
     override suspend fun loadHtml(url: String): String {
         val html = app.get(url).document
         return html.select("sentence.translated")
-            .joinToString("<br>") { it.html() }
+            .joinToString("<br>") { it.html().replace(Regex("</w>\\s*(<w\\b[^>]*>)"), "</w>&nbsp;$1")  }
     }
 
 
