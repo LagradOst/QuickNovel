@@ -25,7 +25,7 @@ object NovelaEnEspanolProvider : MainAPI() {
     override val iconId = R.drawable.icon_novelaenespanol
     override val lang = "es"
     override val hasMainPage = true
-
+    private val SLUG_REGEX = Regex("^https?://[^/]+/?")
     override val mainCategories = listOf(
         "Todos" to "all",
         "En curso" to "ongoing",
@@ -72,7 +72,6 @@ object NovelaEnEspanolProvider : MainAPI() {
         orderBy: String?,
         tag: String?
     ): HeadMainPageResponse {
-
         val list = when (mainCategory) {
             "completed" -> {
                 getCatalogue().filter { it.completed == "1" }
@@ -96,7 +95,7 @@ object NovelaEnEspanolProvider : MainAPI() {
         val items = sliced.mapNotNull { item ->
             val title = item.catTitle ?: return@mapNotNull null
             val link = item.catLink ?: return@mapNotNull null
-            val slug = link.replace(Regex("^https?://[^/]+/?"), "").split("/").firstOrNull() ?: return@mapNotNull null
+            val slug = link.replace(SLUG_REGEX, "").split("/").firstOrNull() ?: return@mapNotNull null
             val path = "/novela-ligera/$slug/"
             newSearchResponse(title, "$mainUrl$path") {
                 posterUrl = fixUrlNull(item.catImg)
@@ -117,7 +116,7 @@ object NovelaEnEspanolProvider : MainAPI() {
 
         return filtered.mapNotNull { item ->
             val link = item.catLink ?: return@mapNotNull null
-            val slug = link.replace(Regex("^https?://[^/]+/?"), "").split("/").firstOrNull() ?: return@mapNotNull null
+            val slug = link.replace(SLUG_REGEX, "").split("/").firstOrNull() ?: return@mapNotNull null
             val path = "/novela-ligera/$slug/"
             newSearchResponse(item.catTitle ?: return@mapNotNull null, "$mainUrl$path") {
                 posterUrl = fixUrlNull(item.catImg)
