@@ -14,6 +14,8 @@ object DeadlyTranslationsProvider : MainAPI() {
     override val hasMainPage = true
     override val iconId = R.drawable.icon_deadlytranslations
     override val iconBackgroundId = R.color.deadlytranslations_header_color
+    // free host: bursts can get the site suspended
+    override val rateLimitTime = 500L
 
     private var testCookie: String? = null
     private val hexRegex = Regex("""toNumbers\("([0-9a-f]+)"\)""")
