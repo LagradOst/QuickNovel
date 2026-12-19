@@ -155,9 +155,9 @@ object Shuba69Provider : MainAPI() {
     }
 
     private fun getBody(response: NiceResponse): Document{
-        response.okhttpResponse.use {
-            val bytes = it.body.bytes()
-            return Jsoup.parse(String(bytes, gbkCharset))
-        }
+        val bytes = response.body.bytes()
+        response.okhttpResponse.close()
+        return Jsoup.parse(String(bytes, gbkCharset))
+
     }
 }
