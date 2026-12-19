@@ -1383,17 +1383,16 @@ open class ReadfromnetAPI : MainAPI() {
 
 
     fun parseResponseBody(res: NiceResponse): String {
-        return res.okhttpResponse.use {
-            val bytes = res.body.bytes()
-            if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
-                try {
-                    GZIPInputStream(ByteArrayInputStream(bytes)).bufferedReader().use { it.readText() }
-                } catch (e: Exception) {
-                    bytes.decodeToString()
-                }
-            } else {
+        val bytes = res.body.bytes()
+        res.okhttpResponse.close()
+        return if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
+            try {
+                GZIPInputStream(ByteArrayInputStream(bytes)).bufferedReader().use { it.readText() }
+            } catch (e: Exception) {
                 bytes.decodeToString()
             }
+        } else {
+            bytes.decodeToString()
         }
     }
     override suspend fun loadMainPage(
