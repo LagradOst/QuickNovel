@@ -159,8 +159,17 @@ fun MainPageScreen(state: MainPageState, action: (MainPageAction) -> Unit) {
             searchAction = searchAction,
         )
 
-        LaunchedEffect(shouldLoadMore.value) {
-            if (shouldLoadMore.value && state.filter.error == null && !state.filter.loading) {
+        // Keyed on the item count and loading state too: when everything loaded so far fits on the
+        // screen shouldLoadMore stays true and would never fire again, so loading stalled.
+        LaunchedEffect(
+            shouldLoadMore.value,
+            state.filter.items.size,
+            state.filter.loading,
+            state.filter.endReached
+        ) {
+            if (shouldLoadMore.value && !state.openQuery && state.filter.error == null
+                && !state.filter.loading && !state.filter.endReached
+            ) {
                 action(MainPageAction.Expand)
             }
         }
