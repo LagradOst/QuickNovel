@@ -19,6 +19,7 @@ Adfree FOSS Android app for downloading novels. It also functions as an Epub rea
 - https://free.kolnovel.com
 - https://freewebnovel.com
 - https://fucknovelpia.com
+- https://genesistudio.com
 - https://graycity.net
 - https://hiraethtranslation.com
 - https://indowebnovel.id
