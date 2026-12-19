@@ -50,6 +50,8 @@ const val EPUB_FONT: String = "reader_epub_font"
 const val EPUB_EXPECTED_CONTENT: String = "download_expected_content"
 const val EPUB_LANG: String = "reader_epub_lang"
 const val EPUB_VOICE: String = "reader_epub_voice"
+/** + VoiceRole.name */
+const val EPUB_TTS_ROLE_VOICE: String = "reader_epub_tts_role_voice_"
 const val EPUB_READER_TYPE: String = "reader_reader_type"
 const val EPUB_CURRENT_POSITION: String = "reader_epub_position"
 const val EPUB_CURRENT_VISUAL_POSITION: String = "reader_epub_visual_position"

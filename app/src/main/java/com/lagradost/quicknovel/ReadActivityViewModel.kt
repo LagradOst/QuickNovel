@@ -543,9 +543,17 @@ data class LiveChapterData(
     //val ttsLines: List<TTSHelper.TTSLine>
 ) {
     // tts lines are lazy because not everyone uses tts
-    val ttsLines by lazy {
+    private val plainTtsLines by lazy {
         ttsParseText(rendered.substring(0, rendered.length), index)
     }
+
+    /** Split where the speaker changes, for character voices */
+    private val roleTtsLines by lazy {
+        ttsParseText(rendered.substring(0, rendered.length), index, TTSHelper.voiceRoles(rendered))
+    }
+
+    val ttsLines
+        get() = if (TTSHelper.VoiceRole.anyVoiceSet()) roleTtsLines else plainTtsLines
 }
 
 data class ChapterUpdate(
@@ -1424,6 +1432,17 @@ class ReadActivityViewModel : ViewModel() {
 
     fun setTTSVoice(voice: Voice?) {
         ttsSession?.setVoice(voice)
+    }
+
+    fun setRoleVoice(role: TTSHelper.VoiceRole, voice: Voice?, sample: String) {
+        if (voice == null) {
+            BaseApplication.removeKey(EPUB_TTS_ROLE_VOICE + role.name)
+        } else {
+            BaseApplication.setKey(EPUB_TTS_ROLE_VOICE + role.name, voice.name)
+        }
+        if (voice != null && currentTTSStatus == TTSHelper.TTSStatus.IsStopped) {
+            viewModelScope.launch(Dispatchers.IO) { ttsSession?.preview(sample, role) }
+        }
     }
 
     fun pauseTTS() {
