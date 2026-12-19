@@ -11,6 +11,7 @@ object WeTriedTlsProvider : MainAPI() {
     override val hasMainPage = true
     override val iconId = R.drawable.icon_wetriedtls
     override val iconBackgroundId = R.color.wetriedtls_header_color
+    override val rateLimitTime = 1000L
 
     private const val API = "https://api.wetriedtls.com"
 
