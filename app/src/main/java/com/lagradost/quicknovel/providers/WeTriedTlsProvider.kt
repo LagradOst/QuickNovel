@@ -159,6 +159,13 @@ object WeTriedTlsProvider : MainAPI() {
 
     data class ChapterResponse(@JsonProperty("chapter") val chapter: ChapterContent?)
 
+    // Originals are multi-MB; use the site's Next.js resizer. Cloudflare caches it per URL and
+    // ignores Accept, so our own `src` param keeps a cache entry that is always WebP (no AVIF on old Android).
+    private fun cover(url: String?) =
+        url?.let { "$mainUrl/_next/image?url=${Uri.encode(it)}&w=384&q=75&src=quicknovel" }
+
+    private val coverHeaders = mapOf("Accept" to "image/webp")
+
     private suspend fun query(
         page: Int,
         sort: String,
@@ -170,7 +177,8 @@ object WeTriedTlsProvider : MainAPI() {
                     "&tag_match=all&$sort&status=All&page=$page&perPage=20&adult=false&language=en"
         ).parsed<Page>().data.map { s ->
             newSearchResponse(name = s.title, url = "$mainUrl/series/${s.slug}") {
-                posterUrl = s.thumbnail
+                posterUrl = cover(s.thumbnail)
+                posterHeaders = coverHeaders
             }
         }
 
@@ -199,7 +207,8 @@ object WeTriedTlsProvider : MainAPI() {
                 }
             }
         return newStreamResponse(url = url, name = series.title, data = chapters) {
-            posterUrl = series.thumbnail
+            posterUrl = cover(series.thumbnail)
+            posterHeaders = coverHeaders
             author = series.author
             synopsis = series.description?.let { Jsoup.parse(it).text() }
             tags = series.tags?.map { it.name }
