@@ -12,9 +12,15 @@ object DeadlyTranslationsProvider : MainAPI() {
     override val name = "DeadlyTranslations"
     override val mainUrl = "https://deadlytranslations.lol"
     override val hasMainPage = true
+    override val iconId = R.drawable.icon_deadlytranslations
+    override val iconBackgroundId = R.color.deadlytranslations_header_color
 
     private var testCookie: String? = null
     private val hexRegex = Regex("""toNumbers\("([0-9a-f]+)"\)""")
+
+    // .webp covers sit behind the same wall as the pages: it needs the cookie and a browser UA
+    private val cookieHeaders
+        get() = testCookie?.let { mapOf("Cookie" to "__test=$it", "User-Agent" to USER_AGENT) }
 
     private fun String.hex() = chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
@@ -43,6 +49,7 @@ object DeadlyTranslationsProvider : MainAPI() {
             val a = card.selectFirst("h2 > a") ?: return@mapNotNull null
             newSearchResponse(name = a.text(), url = a.absUrl("href")) {
                 posterUrl = card.selectFirst("img")?.absUrl("src")
+                posterHeaders = cookieHeaders
             }
         }
         return HeadMainPageResponse(url, list)
@@ -66,6 +73,7 @@ object DeadlyTranslationsProvider : MainAPI() {
         }
         return newStreamResponse(url = url, name = name, data = chapters) {
             posterUrl = header.selectFirst("img")?.absUrl("src")
+            posterHeaders = cookieHeaders
             synopsis = header.selectFirst("div.chapter-meta")?.wholeText()?.trim()
             tags = header.selectFirst("a[href*='genre=']")?.text()?.split(", ")
             setStatus(header.selectFirst("span[style*='border-radius:999px']")?.text())
