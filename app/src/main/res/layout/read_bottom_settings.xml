@@ -231,6 +231,21 @@
                         app:icon="@drawable/nights_stay_24px" />
                 </LinearLayout>
 
+                <!-- character voices: a row per mark the user gave a voice, filled in code -->
+                <LinearLayout
+                    android:id="@+id/read_character_voices"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="vertical" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/read_add_character_voice"
+                    style="@style/BlackButton"
+                    android:layout_width="match_parent"
+                    android:text="@string/tts_add_character_voice"
+                    app:icon="@drawable/ic_baseline_add_24" />
+
                 <TextView
                     android:id="@+id/read_settings_tts_speed_text"
                     android:layout_width="wrap_content"

@@ -23,6 +23,7 @@ import com.lagradost.quicknovel.ui.txt
 import com.lagradost.quicknovel.util.UIHelper.requestAudioFocus
 import com.lagradost.quicknovel.util.UIHelper.unRequestAudioFocus
 import io.noties.markwon.Markwon
+import io.noties.markwon.core.spans.BlockQuoteSpan
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -64,6 +65,11 @@ class TTSSession(val context: Context, event: (TTSHelper.TTSActionType) -> Boole
     private var speed: Float = 1.0f
     private var pitch: Float = 1.0f
 
+    /** The user's main voice, and the voice last set on [tts], so voices only switch when needed */
+    private var narratorVoice: Voice? = null
+    private var appliedVoice: Voice? = null
+    private val roleVoiceCache = HashMap<String, Voice?>()
+
     fun isValidTTS(): Boolean {
         return tts != null
     }
@@ -89,6 +95,8 @@ class TTSSession(val context: Context, event: (TTSHelper.TTSActionType) -> Boole
         val tts = tts ?: return
         clearTTS(tts)
         tts.language = realLocale
+        narratorVoice = tts.voice
+        appliedVoice = narratorVoice
     }
 
     fun setVoice(voice: Voice?) {
@@ -100,6 +108,30 @@ class TTSSession(val context: Context, event: (TTSHelper.TTSActionType) -> Boole
         val tts = tts ?: return
         clearTTS(tts)
         tts.voice = voice ?: tts.defaultVoice
+        narratorVoice = tts.voice
+        appliedVoice = narratorVoice
+    }
+
+    private fun voiceFor(tts: TextToSpeech, role: TTSHelper.VoiceRole): Voice? {
+        val name = role.voiceName() ?: return narratorVoice
+        return roleVoiceCache.getOrPut(name) { tts.voices?.firstOrNull { it.name == name } }
+            ?: narratorVoice
+    }
+
+    /** speak() snapshots the voice per call, so this must run right before each speak */
+    private fun applyVoice(tts: TextToSpeech, role: TTSHelper.VoiceRole) {
+        val voice = voiceFor(tts, role) ?: return
+        if (voice != appliedVoice) {
+            tts.voice = voice
+            appliedVoice = voice
+        }
+    }
+
+    /** Plays [text] in [role]'s voice; only call while TTS is not reading */
+    suspend fun preview(text: String, role: TTSHelper.VoiceRole) {
+        val tts = requireTTS() ?: return
+        applyVoice(tts, role)
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "preview")
     }
 
     fun interruptTTS() {
@@ -125,6 +157,7 @@ class TTSSession(val context: Context, event: (TTSHelper.TTSActionType) -> Boole
             queue.second
         } else {
             TTSQueueId++
+            applyVoice(tts, line.role)
             tts.speak(line.speakOutMsg, TextToSpeech.QUEUE_FLUSH, null, TTSQueueId.toString())
             TTSQueueId
         }
@@ -132,6 +165,7 @@ class TTSSession(val context: Context, event: (TTSHelper.TTSActionType) -> Boole
         if (next != null) {
             TTSQueueId++
             TTSQueue = next to TTSQueueId
+            applyVoice(tts, next.role)
             tts.speak(next.speakOutMsg, TextToSpeech.QUEUE_ADD, null, TTSQueueId.toString())
         }
         return ret
@@ -205,6 +239,8 @@ class TTSSession(val context: Context, event: (TTSHelper.TTSActionType) -> Boole
             pendingTTS.voice =
                 pendingTTS.voices.firstOrNull { it.name == voiceName }
                     ?: pendingTTS.defaultVoice
+            narratorVoice = pendingTTS.voice
+            appliedVoice = narratorVoice
 
             if (canSetLanguage == TextToSpeech.LANG_MISSING_DATA || canSetLanguage == TextToSpeech.LANG_NOT_SUPPORTED) {
                 CommonActivity.showToast(R.string.tts_language_error)
@@ -415,7 +451,109 @@ object TTSHelper {
         val startChar: Int,
         val endChar: Int,
         val index: Int,
+        val role: VoiceRole = VoiceRole.Narrator,
     )
+
+    /** The mark around a stretch of text; each can get its own voice (character voices) */
+    enum class VoiceRole(val label: String) {
+        Narrator(""),
+        DoubleQuote("“Text”  \"Text\""),
+        SingleQuote("‘Text’  'Text'"),
+        CornerBracket("「Text」"),
+        WhiteCornerBracket("『Text』"),
+        SquareBracket("[Text]  【Text】"),
+        Dash("―Text  —Text"),
+        Blockquote(""); // label is a string resource
+
+        /** The voice the user picked for this mark, null = narrator */
+        fun voiceName(): String? =
+            if (this == Narrator) null else BaseApplication.getKey<String>(EPUB_TTS_ROLE_VOICE + name)
+
+        companion object {
+            fun anyVoiceSet() = entries.any { it.voiceName() != null }
+        }
+    }
+
+    private const val NO_QUOTE = '\u0000'
+    private fun isDash(c: Char) = c == '—' || c == '―'
+
+    // ' and ’ double as apostrophes: only a quote at a word boundary counts
+    private fun opensQuote(text: CharSequence, i: Int) =
+        text.getOrNull(i - 1)?.isLetterOrDigit() != true && text.getOrNull(i + 1)?.isLetter() == true
+
+    private fun closesQuote(text: CharSequence, i: Int) =
+        text.getOrNull(i - 1)?.isWhitespace() == false && text.getOrNull(i + 1)?.isLetterOrDigit() != true
+
+    /**
+     * The [VoiceRole] ordinal of every char, by the mark around it; dash dialogue
+     * (―Hola ―dijo Juan―.) gives the speech to [VoiceRole.Dash] and the aside to the narrator.
+     * Unclosed quotes end at the paragraph, so one stray mark can't take over a chapter.
+     */
+    fun voiceRoles(text: CharSequence): ByteArray {
+        val roles = ByteArray(text.length)
+        val dialogue = VoiceRole.Dash.ordinal.toByte()
+        var close = NO_QUOTE
+        var role: Byte = 0
+        var dashDialogue = false // inside a paragraph that opened with a dash
+        var paragraphStart = true
+        for (i in text.indices) {
+            val c = text[i]
+            if (c == '\n') {
+                close = NO_QUOTE
+                dashDialogue = false
+                paragraphStart = true
+                continue
+            }
+            if (paragraphStart && c.isWhitespace()) continue
+            val firstInParagraph = paragraphStart
+            paragraphStart = false
+
+            if (close != NO_QUOTE) {
+                roles[i] = role
+                if (c == close && (close != '\'' && close != '’' || closesQuote(text, i))) {
+                    close = NO_QUOTE
+                }
+                continue
+            }
+            if (isDash(c) && (firstInParagraph || dashDialogue)) {
+                if (firstInParagraph) {
+                    dashDialogue = true
+                    role = dialogue
+                } else if (role == dialogue) {
+                    role = 0 // ―dijo Juan― is the narrator
+                } else {
+                    roles[i] = 0 // the closing dash of the aside is still narration
+                    role = dialogue
+                    continue
+                }
+                roles[i] = role
+                continue
+            }
+            if (dashDialogue) {
+                roles[i] = role
+                continue
+            }
+            val (quoteRole, quoteClose) = when (c) {
+                '"' -> VoiceRole.DoubleQuote to '"'
+                '“' -> VoiceRole.DoubleQuote to '”'
+                '「' -> VoiceRole.CornerBracket to '」'
+                '『' -> VoiceRole.WhiteCornerBracket to '』'
+                '[' -> VoiceRole.SquareBracket to ']'
+                '【' -> VoiceRole.SquareBracket to '】'
+                '‘' -> if (opensQuote(text, i)) VoiceRole.SingleQuote to '’' else continue
+                '\'' -> if (opensQuote(text, i)) VoiceRole.SingleQuote to '\'' else continue
+                else -> continue
+            }
+            role = quoteRole.ordinal.toByte()
+            close = quoteClose
+            roles[i] = role
+        }
+        val system = VoiceRole.Blockquote.ordinal.toByte()
+        if (text is Spanned) for (span in text.getSpans(0, text.length, BlockQuoteSpan::class.java)) {
+            roles.fill(system, text.getSpanStart(span), text.getSpanEnd(span))
+        }
+        return roles
+    }
 
     enum class TTSStatus {
         IsRunning,
@@ -616,7 +754,7 @@ object TTSHelper {
 
     private fun isValidSpeakOutMsg(msg: String): Boolean = msg.any { it.isLetter() }
     private val replaceWithSpaceChars =
-        Regex("[-<>_^«»「」—–¿*~【】〈〉❬❭〈〉❰❱《》〚〛⟦⟧〘〙❲❳❴❵\\[\\]\u200C]")
+        Regex("[-<>_^«»「」—―–¿*~【】〈〉❬❭〈〉❰❱《》〚〛⟦⟧〘〙❲❳❴❵\\[\\]\u200C]")
     private val endAt = Regex("[.\n;?:!‽।॥]")
     private val startAt =
         Regex("[^-<>_^/\\\\|()«»「」—–¿*~【】〈〉❬❭〈〉❰❱《》〚〛⟦⟧〘〙❲❳❴❵\\[\\]\u200C .\n\"'’‘“”…,]")
@@ -626,7 +764,22 @@ object TTSHelper {
         "(^|[ \"“‘'])(Dr|Mr|Mrs)\\. ([A-Z])".toRegex() to "$1$2, $3"
     )
 
-    fun ttsParseText(text: String, tag: Int): ArrayList<TTSLine> {
+    private fun addLine(
+        lines: ArrayList<TTSLine>, text: String, start: Int, end: Int, tag: Int, role: VoiceRole
+    ) {
+        var msg = text.substring(start, end)
+        val oldLength = msg.length
+        msg = msg.trimEnd()
+        val trimLength = oldLength - msg.length
+        msg = msg.replace(replaceWithSpaceChars, " ")
+        msg = msg.replace("...", " ")
+        if (isValidSpeakOutMsg(msg)) {
+            lines.add(TTSLine(msg, start, end - trimLength, index = tag, role = role))
+        }
+    }
+
+    /** [roles] (from [voiceRoles]) also splits sentences where the speaker changes */
+    fun ttsParseText(text: String, tag: Int, roles: ByteArray? = null): ArrayList<TTSLine> {
         var cleanText = text
         for ((regex, replacement) in prePassRegex) {
             cleanText = text.replace(regex, replacement)
@@ -656,16 +809,19 @@ object TTSHelper {
 
             try {
                 // THIS PART IF FOR THE SPEAK PART, REMOVING STUFF THAT IS WACK
-                var msg = text.substring(index, endIndex)
-                val oldLength = msg.length
-                msg = msg.trimEnd()
-                val newLength = msg.length
-                val trimLength = oldLength - newLength
-
-                msg = msg.replace(replaceWithSpaceChars, " ")
-                msg = msg.replace("...", " ")
-                if (isValidSpeakOutMsg(msg)) {
-                    ttsLines.add(TTSLine(msg, index, endIndex - trimLength, index = tag))
+                if (roles == null) {
+                    addLine(ttsLines, text, index, endIndex, tag, VoiceRole.Narrator)
+                } else {
+                    var runStart = index
+                    for (i in index + 1..endIndex) {
+                        if (i < endIndex && roles[i] == roles[runStart]) continue
+                        var start = runStart
+                        while (start < i && text[start].isWhitespace()) start++
+                        if (start < i) {
+                            addLine(ttsLines, text, start, i, tag, VoiceRole.entries[roles[runStart].toInt()])
+                        }
+                        runStart = i
+                    }
                 }
             } catch (_: Throwable) {
                 break
