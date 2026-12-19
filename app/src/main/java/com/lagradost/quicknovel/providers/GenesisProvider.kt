@@ -13,7 +13,11 @@ object GenesisProvider : MainAPI() {
     override val iconBackgroundId = R.color.genesis_header_color
     override val rateLimitTime = 1000L
 
-    private const val STORAGE = "https://api.genesistudio.com/storage/v1/object/public/directus"
+    // Supabase's resizer: ~1/3 the size of the original. Without Accept: image/webp it answers PNG,
+    // larger than the original; it never sends AVIF, so this is safe on old Android
+    private const val RENDER = "https://api.genesistudio.com/storage/v1/render/image/public/directus"
+    private const val RESIZE = "width=400&height=600&resize=cover&quality=82"
+    private val coverHeaders = mapOf("Accept" to "image/webp")
     private const val PAGE_SIZE = 30
     private const val LIST_FIELDS = "%5B%22id%22%2C%22novel_title%22%2C%22cover%22%2C%22abbreviation%22%5D"
 
@@ -56,12 +60,15 @@ object GenesisProvider : MainAPI() {
     data class ContentResponse(@JsonProperty("data") val data: Content?)
 
     // The cover id has no extension; coverFile.filename_disk has the real one (jpg/webp/png...)
+    private fun coverUrl(file: String) = "$RENDER/$file?$RESIZE"
+
     private fun Novel.coverUrl() =
-        coverFile?.filenameDisk?.let { "$STORAGE/$it" } ?: cover?.let { "$STORAGE/$it.png" }
+        (coverFile?.filenameDisk ?: cover?.let { "$it.png" })?.let { coverUrl(it) }
 
     private fun Novel.toSearch() =
         newSearchResponse(name = title.trim(), url = "$mainUrl/novels/$abbreviation") {
             posterUrl = coverUrl()
+            posterHeaders = coverHeaders
         }
 
     // parseJson keeps the List element type; parsed<List<..>>() would yield maps
@@ -108,7 +115,8 @@ object GenesisProvider : MainAPI() {
             app.get("$mainUrl/api/directus-file/$it").parsedSafe<CoverFile>()?.filenameDisk
         }
         return newStreamResponse(url = url, name = novel.title.trim(), data = chapters) {
-            posterUrl = cover?.let { "$STORAGE/$it" } ?: novel.coverUrl()
+            posterUrl = cover?.let { coverUrl(it) } ?: novel.coverUrl()
+            posterHeaders = coverHeaders
             author = novel.author
             synopsis = novel.synopsis?.let { Jsoup.parse(it).text() }
             tags = novel.genres?.mapNotNull { it.genre?.label }
