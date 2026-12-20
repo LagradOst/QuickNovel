@@ -1,8 +1,10 @@
 package com.lagradost.quicknovel.network.utils
 
+import android.util.Base64
 import android.webkit.CookieManager
+import com.lagradost.quicknovel.DataStore.mapper
+import com.lagradost.quicknovel.DataStore.toKotlinObject
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 data class HostSession(
     val cookies: Map<String, String>,
@@ -10,6 +12,8 @@ data class HostSession(
 )
 
 object CookiesUtils {
+    private const val HEADER_COOKIE_NAME = "__quicknovel_headers"
+    private const val HEADER_URL_NAME = "https://headers"
     /** Parses a raw cookie string into a key-value Map */
     fun parseCookieMap(cookie: String?): Map<String, String> {
         if (cookie.isNullOrBlank()) return emptyMap()
@@ -26,27 +30,39 @@ object CookiesUtils {
     }
 
     /** Converts a cookie Map back into a single string for HTTP headers */
-    fun Map<String, String>.toCookieString(): String {
-        return this.entries.joinToString("; ") { "${it.key}=${it.value}" }
-    }
+    fun Map<String, String>.toCookieString() =
+        this.entries.joinToString("; ") { "${it.key}=${it.value}" }
 
-    /**
-     * Retrieves cookies from the system's CookieManager for both the root domain
-     * and the specific subdomain to ensure a complete session
-     */
-    fun getAllCookiesForUrl(url: String): Map<String, String> {
+    /** Retrieves all cookies for a URL from CookieManager */
+    fun getAllCookiesForUrl(uri: HttpUrl): Map<String, String> {
         val manager = CookieManager.getInstance()
-        val uri = url.toHttpUrlOrNull() ?: return emptyMap()
-
-        val rootDomain = uri.topPrivateDomain() ?: uri.host
-        val rootCookies = parseCookieMap(manager.getCookie("${uri.scheme}://$rootDomain"))
-        val subCookies = parseCookieMap(manager.getCookie(url))
-
+        val rootCookies = parseCookieMap(manager.getCookie("${uri.scheme}://${uri.topPrivateDomain() ?: uri.host}"))
+        val subCookies = parseCookieMap(manager.getCookie(uri.toString()))
         return (rootCookies + subCookies).filter { it.value.isNotBlank() }
     }
 
+    /** Extracts and decodes headers stored inside the header cookie on the pseudo-domain */
+    fun getHeadersForUrl(uri: HttpUrl): Map<String, String> {
+        val cookies = parseCookieMap(CookieManager.getInstance().getCookie("$HEADER_URL_NAME.${uri.host}/"))
+        val headerCookieVal = cookies[HEADER_COOKIE_NAME] ?: return emptyMap()
+        return try {
+                String(Base64.decode(headerCookieVal, Base64.NO_WRAP), Charsets.UTF_8).toKotlinObject<Map<String, String>>()
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
 
-    /** Removes Cloudflare clearance cookies for a host to force a clean bypass. */
+    /** Saves headers by encoding them into the header cookie and setting it on the pseudo-domain URI */
+    fun saveHeadersForUrl(uri: HttpUrl, headers: Map<String, String>?) {
+        if (headers.isNullOrEmpty()) return
+        val manager = CookieManager.getInstance()
+        val json = mapper.writeValueAsString(headers)
+        val encoded = Base64.encodeToString(json.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        manager.setCookie("$HEADER_URL_NAME.${uri.host}/", "$HEADER_COOKIE_NAME=$encoded; path=/")
+        manager.flush()
+    }
+
+    /** Removes cookies and pseudo-domain header cookie for a host */
     fun clearCookiesForHost(url: HttpUrl) {
         val manager = CookieManager.getInstance()
         val uri = url.toString()
@@ -69,6 +85,7 @@ object CookiesUtils {
             manager.setCookie(rootDomain, "$name$deleteSuffix")
             manager.setCookie(".$rootDomain", "$name$deleteSuffix")
         }
+        manager.setCookie("$HEADER_URL_NAME.$host/", "$HEADER_COOKIE_NAME=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/")
         manager.flush()
     }
 }

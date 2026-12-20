@@ -7,6 +7,7 @@ import com.lagradost.quicknovel.MainActivity.Companion.app
 import com.lagradost.quicknovel.USER_AGENT
 import com.lagradost.quicknovel.network.utils.CookiesUtils.clearCookiesForHost
 import com.lagradost.quicknovel.network.utils.CookiesUtils.getAllCookiesForUrl
+import com.lagradost.quicknovel.network.utils.CookiesUtils.getHeadersForUrl
 import com.lagradost.quicknovel.network.utils.CookiesUtils.toCookieString
 import com.lagradost.quicknovel.network.utils.HostSession
 import com.lagradost.quicknovel.util.CommonHeaders
@@ -14,8 +15,12 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.*
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.jsoup.Jsoup
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.collections.component1
+import kotlin.collections.component2
+import kotlin.collections.set
 
 /**
  * Interceptor designed to bypass Cloudflare and Turnstile protections.
@@ -25,64 +30,88 @@ import java.util.concurrent.ConcurrentHashMap
 class CloudflareKiller : Interceptor {
     companion object {
         const val TAG = "CloudflareKiller"
-        private val mutex = Mutex() // Ensures only one bypass runs at a time
+        private val hostMutexes = ConcurrentHashMap<String, Mutex>()
+        private fun getMutex(host: String): Mutex {
+            return hostMutexes.getOrPut(host) { Mutex() }
+        }
+        /** In-memory cache for cookies and headers associated with each host*/
+        val savedSessions = ConcurrentHashMap<String, HostSession>()
     }
 
-    /** In-memory cache for cookies and headers associated with each host*/
-    val savedSessions = ConcurrentHashMap<String, HostSession>()
 
-    private fun getSession(host: String, url: String): HostSession {
-        return savedSessions[host] ?: HostSession(
-            getAllCookiesForUrl(url),
-            WebViewResolver.capturedHeaders[host] ?: emptyMap()
-        )
+    private fun getSession(url: HttpUrl): HostSession {
+        val host = url.host
+        val memSession = savedSessions[host]
+        if (memSession != null) return memSession
+
+        val headers = WebViewResolver.capturedHeaders[host] ?: getHeadersForUrl(url)
+        val session = HostSession(getAllCookiesForUrl(url), headers)
+        savedSessions[host] = session
+        return session
     }
 
     override fun intercept(chain: Interceptor.Chain): Response = runBlocking {
         val request = chain.request()
-        val url = request.url.toString()
         val host = request.url.host
 
         val selectorToWait = request.header(CommonHeaders.cloudflareKillerWaitSelectorHeader)
         val scriptToWait = request.header(CommonHeaders.cloudflareKillerWaitScriptHeader)
         
-        val session = getSession(host, url)
+        val session = getSession(request.url)
         var initialCookies = session.cookies
         var initialHeaders = session.headers
+
+        // Extract body bytes once so it can be replayed
+        val bodyBytes = if (!request.method.equals("GET", true)) {
+            request.body?.let { body ->
+                val buffer = okio.Buffer()
+                body.writeTo(buffer)
+                buffer.readByteArray()
+            }
+        } else null
+        val mediaType = request.body?.contentType()
 
         val cleanRequest = request.newBuilder()
             .removeHeader(CommonHeaders.cloudflareKillerWaitSelectorHeader)
             .removeHeader(CommonHeaders.cloudflareKillerWaitScriptHeader)
+            .removeHeader(CommonHeaders.useCloudflareKillerHeader)
             .build()
 
-
         runCatching {
-            val response = proceed(cleanRequest, initialCookies, initialHeaders)
+            val response = app.baseClient.newCall(
+                rebuildRequest(
+                    cleanRequest,
+                    initialCookies,
+                    initialHeaders,
+                    bodyBytes,
+                    mediaType
+                )
+            ).await()
             if (!looksLikeCloudflareChallenge(response, selectorToWait)) return@runBlocking response
             response.close()
         }
-
-        clearCookiesForHost(request.url)
         savedSessions.remove(host)
 
-        // Bypass needed. Locked section to prevent multiple WebViews from opening
-        mutex.withLock {
-            val lockedSession = getSession(host, url)
-            initialCookies = lockedSession.cookies
-            initialHeaders = lockedSession.headers
+        // Bypass needed. Locked section per-host to prevent multiple WebViews from opening
+        getMutex(host).withLock {
+            val lockedSession = savedSessions[host]
+            initialCookies = lockedSession?.cookies ?: emptyMap()
+            initialHeaders = lockedSession?.headers ?: emptyMap()
 
             if (!initialCookies.isEmpty()) {
                 runCatching {
-                    val response = proceed(cleanRequest, initialCookies, initialHeaders)
+                    val response = app.baseClient.newCall(
+                        rebuildRequest(cleanRequest, initialCookies, initialHeaders, bodyBytes, mediaType)
+                    ).await()
                     if (!looksLikeCloudflareChallenge(response, selectorToWait)) return@runBlocking response
                     response.close()
                 }
-                clearCookiesForHost(request.url)
                 savedSessions.remove(host)
             }
+            clearCookiesForHost(request.url)
 
-            Log.d(TAG, "Resolving Cloudflare for $host...")
-            return@runBlocking bypassCloudflare(cleanRequest, selectorToWait, scriptToWait)
+            Log.d(TAG, "$host Need bypass Cloudflare...")
+            return@runBlocking bypassCloudflare(cleanRequest, selectorToWait, scriptToWait, bodyBytes, mediaType)
         }
     }
 
@@ -124,77 +153,60 @@ class CloudflareKiller : Interceptor {
             .contains("/cdn-cgi/") || isChallengeBody
     }
 
-    /**
-     * Reconstructs the request to mirror a real browser's identity using cached or captured headers
-     */
-    private suspend fun proceed(
-        request: Request,
-        cookiesMap: Map<String, String>,
-        headersMap: Map<String, String> = emptyMap()
-    ): Response {
-        val host = request.url.host
+    private fun rebuildRequest( request: Request,
+                                cookiesMap: Map<String, String>,
+                                headersMap: Map<String, String> = emptyMap(),
+                                bodyBytes: ByteArray? = null,
+                                mediaType: MediaType? = null
+    ): Request {
+        val combinedHeaderMap = headersMap.toMutableMap()
 
-        val builder = Headers.Builder()
-
-        builder.add("Host", host)
-
-        //Add each header
-        if (headersMap.isNotEmpty()) {
-            headersMap.forEach { (k, v) ->
-                if (!k.equals("Host", ignoreCase = true) && !k.equals("Cookie", ignoreCase = true)) {
-                    builder.add(k, v)
-                }
-            }
-        } else {
-            builder.add("User-Agent", USER_AGENT)
-            builder.add("Origin", "${request.url.scheme}://${request.url.host}")
-            builder.add("Referer", "${request.url.scheme}://${request.url.host}/")
-        }
-
-        if (cookiesMap.isNotEmpty()) {
-            builder.add("Cookie", cookiesMap.toCookieString())
-        }
-
-        val usedKeys = builder.build().names()
         request.headers.forEach { (k, v) ->
-            if (!usedKeys.contains(k) && !k.equals("Cookie", ignoreCase = true)) {
-                builder.add(k, v)
-            }
+            if(!v.contains(USER_AGENT, true))
+                combinedHeaderMap[k] = v
         }
 
-        return app.baseClient.newCall(
-            request.newBuilder()
-                .headers(builder.build())
-                .build()
-        ).await()
+        return request.newBuilder()
+            .method(request.method, bodyBytes?.let { bytes ->
+                bytes.toRequestBody(mediaType, 0, bytes.size)
+            })
+            .headers(Headers.Builder().apply {
+                combinedHeaderMap.forEach { (k, v) ->
+                    if (!k.equals("Cookie", ignoreCase = true)) {
+                        add(k, v)
+                    }
+                }
+                if (cookiesMap.isNotEmpty()) {
+                    add("Cookie", cookiesMap.toCookieString())
+                }
+            }.build())
+            .build()
     }
-
     /** Invokes the WebView to solve the challenge and caches both cookies and headers in HostSession*/
     private suspend fun bypassCloudflare(
         request: Request,
         selectorToFinish: String? = null,
-        scriptToFinish: String? = null
+        scriptToFinish: String? = null,
+        bodyBytes: ByteArray?,
+        mediaType: MediaType?
     ): Response {
-        val url = request.url.toString()
-        val host = request.url.host
-
-        Log.d(TAG, "Loading webview to solve cloudflare for ${request.url}")
+        val oldCfClearance = getAllCookiesForUrl(request.url)["cf_clearance"]
         val resolvedRequest = WebViewResolver(
             selectorToFinish = selectorToFinish,
             scriptToFinish = scriptToFinish
         ).getWellFormedRequest(
-            request
+            rebuildRequest(request, emptyMap(), emptyMap(), bodyBytes, mediaType)
         ) {
-            /**
-             * Returns true if the cf cookies were successfully fetched from the CookieManager
-             * */
-            getAllCookiesForUrl(request.url.toString()).containsKey("cf_clearance")
+            val currentCf = getAllCookiesForUrl(request.url)["cf_clearance"]
+            if (oldCfClearance.isNullOrBlank()) {
+                !currentCf.isNullOrBlank()
+            } else {
+                !currentCf.isNullOrBlank() && currentCf != oldCfClearance
+            }
         }
 
-        val cookies = getAllCookiesForUrl(url)
-        val headers = WebViewResolver.capturedHeaders[host] ?: emptyMap()
-        savedSessions[host] = HostSession(cookies, headers)
-
+        val host = request.url.host
+        savedSessions[host] = HostSession(getAllCookiesForUrl(request.url), WebViewResolver.capturedHeaders[host] ?: emptyMap())
         return app.baseClient.newCall(resolvedRequest).await()
     }
 }
