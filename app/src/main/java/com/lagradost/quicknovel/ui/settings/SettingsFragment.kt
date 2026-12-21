@@ -180,6 +180,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
             Triple("", "Türkçe", "tr"),
             Triple("", "Español", "es"),
             Triple("", "Русский", "ru"),
+            Triple("", "العربية", "ar"),
             /* end language list */
         ).sortedBy { it.second.lowercase() } //ye, we go alphabetical, so ppl don't put their lang on top
 

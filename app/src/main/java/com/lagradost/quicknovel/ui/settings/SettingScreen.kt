@@ -190,6 +190,7 @@ object SettingScreen : SearchableSettings {
                             ("tr" to "Türkçe"),
                             ("es" to "Español"),
                             ("ru" to "Русский"),
+                            ("ar" to "العربية"),
                             /* end language list */
                         ).sortedBy { it.second.lowercase() }.map { (code, name) ->
                             val flag = SubtitleHelper.getFlagFromIso(code) ?: "🌐"
