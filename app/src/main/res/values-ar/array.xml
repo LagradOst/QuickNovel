@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="RatingFormat">
+        <item>5 نجوم (4.43★)</item>
+        <item>10 نقاط (5/10)</item>
+        <item>10 نقاط عشرية (5.5/10.0)</item>
+        <item>100 نقطة (55/100)</item>
+    </string-array>
+
+    <string-array name="GridFormat">
+        <item>شبكة</item>
+        <item>قائمة</item>
+        <item>قائمة مضغوطة</item>
+    </string-array>
+
+    <string-array name="DownloadGridFormat">
+        <item>شبكة</item>
+        <item>قائمة</item>
+    </string-array>
+
+    <string-array name="themes_names">
+        <item>داكن</item>
+        <item>رمادي</item>
+        <item>Amoled</item>
+        <item>وهج ساطع</item>
+        <item>Material You</item>
+    </string-array>
+
+    <string-array name="themes_overlay_names">
+        <item>عادي</item>
+        <item>وردي القرنفل</item>
+        <item>أخضر داكن</item>
+        <item>أحمر كستنائي</item>
+        <item>أزرق كحلي</item>
+        <item>رمادي</item>
+        <item>أبيض</item>
+        <item>بني</item>
+        <item>بارد</item>
+        <item>ناري</item>
+        <item>بنفسجي</item>
+        <item>أخضر</item>
+        <item>تفاحي</item>
+        <item>موزي</item>
+        <item>حفلة</item>
+        <item>وردي</item>
+        <item>Material You</item>
+        <item>Material You (ثانوي)</item>
+    </string-array>
+
+    <string-array name="ThemesOverlayNames">
+        <item>عادي</item>
+        <item>وردي القرنفل</item>
+        <item>برتقالي</item>
+        <item>أخضر داكن</item>
+        <item>أحمر كستنائي</item>
+        <item>أزرق كحلي</item>
+        <item>رمادي</item>
+        <item>أبيض</item>
+        <item>بني</item>
+        <item>موزي</item>
+        <item>بارد</item>
+        <item>ناري</item>
+        <item>أخضر</item>
+        <item>تفاحي</item>
+    </string-array>
+</resources>
