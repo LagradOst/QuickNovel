@@ -13,6 +13,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.concurrent.CompletableFuture
@@ -988,5 +989,43 @@ class CloudflareInterceptorTest {
         assertEquals(1, fallbackCount.get())
         assertEquals(CloudflareInterceptor.MAX_RESOLVE_PASSES, executeCount.get())
         CFClearance.inflightCalls.remove("localhost")
+    }
+
+    @Test
+    fun resolveWithFallbackLogsFailureAndUsesWebViewFallback() {
+        LocalHttpServer { exchange -> exchange.respond(500, "solver-error") }.use { flare ->
+            val settings = CloudflareSettings(enabled = true, url = flare.baseUrl, timeoutSeconds = 5)
+            val messages = CopyOnWriteArrayList<String>()
+            val errors = CopyOnWriteArrayList<Throwable?>()
+            val interceptor = CloudflareInterceptor(
+                settingsProvider = { settings },
+                cookieStore = MemoryCloudflareCookieStore(),
+                baseClient = OkHttpClient(),
+                logger = { message, error ->
+                    messages.add(message)
+                    errors.add(error)
+                },
+            )
+            val request = requestFor()
+
+            val outcome = runBlocking {
+                interceptor.resolveWithFallback(
+                    originalRequest = request,
+                    originalResponse = null,
+                    settings = settings,
+                    execute = { req -> responseFor(req, 200, "retried-body") },
+                ) {
+                    responseFor(request, 200, "fallback-body")
+                }
+            }
+
+            val fallback = outcome as CloudflareBypassOutcome.Fallback
+            fallback.response.use { assertEquals("fallback-body", it.body?.string()) }
+            assertEquals("Attempting FlareSolverr for localhost", messages.first())
+            assertEquals("FlareSolverr attempt failed for localhost", messages.last())
+            assertEquals(2, messages.size)
+            assertNull(errors.first())
+            assertTrue(errors.last() is IOException)
+        }
     }
 }

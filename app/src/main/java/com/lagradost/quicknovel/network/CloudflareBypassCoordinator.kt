@@ -22,6 +22,7 @@ internal class CloudflareBypassCoordinator(
     private val settingsProvider: () -> CloudflareSettings,
     private val resolver: CloudflareResolver,
     private val webViewGate: Mutex = Mutex(),
+    private val logger: ((String, Throwable?) -> Unit)? = null,
 ) {
     suspend fun resolve(
         request: Request,
@@ -32,6 +33,7 @@ internal class CloudflareBypassCoordinator(
     ): Response {
         val settings = settingsProvider()
         if (!settings.enabled) {
+            logger?.invoke("FlareSolverr disabled in settings for ${request.url.host}; using WebView", null)
             return webViewGate.withLock { webViewFallback() }
         }
         return when (
@@ -47,7 +49,10 @@ internal class CloudflareBypassCoordinator(
                 onBypassed(request)
                 outcome.response
             }
-            is CloudflareBypassOutcome.Fallback -> outcome.response
+            is CloudflareBypassOutcome.Fallback -> {
+                logger?.invoke("FlareSolverr did not resolve ${request.url.host}; using WebView", null)
+                outcome.response
+            }
         }
     }
 }

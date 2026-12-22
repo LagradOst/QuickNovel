@@ -42,6 +42,7 @@ class CloudflareInterceptor(
     private val cookieStore: CloudflareCookieStore = MemoryCloudflareCookieStore(),
     private val baseClient: OkHttpClient = OkHttpClient(),
     private val setUserAgent: (String) -> Unit = {},
+    private val logger: ((String, Throwable?) -> Unit)? = null,
 ) : Interceptor {
     private val activeUserAgents = ConcurrentHashMap<String, String>()
 
@@ -78,6 +79,7 @@ class CloudflareInterceptor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            logger?.invoke("FlareSolverr attempt failed for ${originalRequest.url.host}", e)
             CloudflareBypassOutcome.Fallback(fallback())
         }
     }
@@ -112,6 +114,7 @@ class CloudflareInterceptor(
     ): Response {
         val host = originalRequest.url.host
         var lastFailure: Throwable? = null
+        logger?.invoke("Attempting FlareSolverr for $host", null)
         repeat(MAX_RESOLVE_PASSES) {
             val bypassRequest = CompletableFuture<CFClearance.Result>()
             val inflightRequest = CFClearance.inflightCalls.putIfAbsent(host, bypassRequest)

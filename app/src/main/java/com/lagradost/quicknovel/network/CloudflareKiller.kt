@@ -45,7 +45,12 @@ class CloudflareKiller(
             settingsProvider = settingsProvider,
             cookieStore = cookieStore,
             baseClient = app.baseClient,
+            logger = ::logFlareSolverr,
         )
+    }
+
+    private fun logFlareSolverr(message: String, error: Throwable?) {
+        if (error == null) Log.d(TAG, message) else Log.w(TAG, message, error)
     }
 
     /** In-memory cache for cookies and headers associated with each host*/
@@ -72,6 +77,7 @@ class CloudflareKiller(
                 )
             },
             webViewGate = mutex,
+            logger = ::logFlareSolverr,
         )
     }
 
@@ -98,6 +104,7 @@ class CloudflareKiller(
             response.close()
         }
 
+        Log.d(TAG, "Cloudflare challenge detected for $host")
         cookieStore.clearCookiesForHost(request.url)
         savedSessions.remove(host)
 

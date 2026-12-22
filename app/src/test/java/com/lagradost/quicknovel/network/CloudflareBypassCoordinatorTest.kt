@@ -9,6 +9,7 @@ import okhttp3.Request
 import okhttp3.Response
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
 class CloudflareBypassCoordinatorTest {
@@ -200,5 +201,37 @@ class CloudflareBypassCoordinatorTest {
         responseB.close()
         assertEquals(1, maxActive.get())
         assertEquals(2, calls.get())
+    }
+
+    @Test
+    fun disabledLogsReasonAndUsesWebViewFallback() = runBlocking {
+        val messages = CopyOnWriteArrayList<String>()
+        val resolverCalls = AtomicInteger(0)
+        val coordinator = CloudflareBypassCoordinator(
+            settingsProvider = { CloudflareSettings(enabled = false) },
+            resolver = { _, _, _, _, _ ->
+                resolverCalls.incrementAndGet()
+                error("resolver must not run when disabled")
+            },
+            logger = { message, error ->
+                assertEquals(null, error)
+                messages.add(message)
+            },
+        )
+        val request = requestFor(testUrl("host-a", "/path"))
+
+        val response = coordinator.resolve(
+            request = request,
+            response = null,
+            execute = { responseFor(it, 200) },
+            webViewFallback = { responseFor(request, 200, "webview-body") },
+        )
+
+        response.use { assertEquals("webview-body", it.body?.string()) }
+        assertEquals(0, resolverCalls.get())
+        assertEquals(
+            listOf("FlareSolverr disabled in settings for host-a; using WebView"),
+            messages.toList(),
+        )
     }
 }
