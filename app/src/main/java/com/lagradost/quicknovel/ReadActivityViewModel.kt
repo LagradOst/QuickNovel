@@ -56,11 +56,19 @@ import com.lagradost.quicknovel.mvvm.safeApiCall
 import com.lagradost.quicknovel.mvvm.safeAsync
 import com.lagradost.quicknovel.mvvm.throwableToResource
 import com.lagradost.quicknovel.providers.RedditProvider
+import com.lagradost.quicknovel.reader.chapters.ChapterQuery
+import com.lagradost.quicknovel.reader.chapters.ChapterRow
+import com.lagradost.quicknovel.reader.chapters.ChapterStateBytes
+import com.lagradost.quicknovel.reader.chapters.ChapterStateStore
+import com.lagradost.quicknovel.reader.chapters.StoredChapterStateStore
+import com.lagradost.quicknovel.reader.chapters.buildChapterRows
+import com.lagradost.quicknovel.reader.chapters.providerIndex
 import com.lagradost.quicknovel.ui.OrientationType
 import com.lagradost.quicknovel.ui.ReadingType
 import com.lagradost.quicknovel.ui.ScrollIndex
 import com.lagradost.quicknovel.ui.ScrollVisibilityIndex
 import com.lagradost.quicknovel.ui.UiText
+import com.lagradost.quicknovel.ui.download.DownloadFragment
 import com.lagradost.quicknovel.ui.toScroll
 import com.lagradost.quicknovel.ui.toUiText
 import com.lagradost.quicknovel.ui.txt
@@ -608,6 +616,10 @@ class ReadActivityViewModel : ViewModel() {
         MutableLiveData<List<UiText>>(null)
     val chaptersTitles: LiveData<List<UiText>> = _chaptersTitles
 
+    private val _chapterRows: MutableLiveData<List<ChapterRow>> =
+        MutableLiveData<List<ChapterRow>>(emptyList())
+    val chapterRows: LiveData<List<ChapterRow>> = _chapterRows
+
     private val _title: MutableLiveData<String> =
         MutableLiveData<String>(null)
     val title: LiveData<String> = _title
@@ -664,6 +676,77 @@ class ReadActivityViewModel : ViewModel() {
             chaptersTitlesInternal.add(book.getChapterTitle(idx))
         }
         _chaptersTitles.postValue(chaptersTitlesInternal)
+        refreshChapterRows()
+    }
+
+    private var chapterQuery = ChapterQuery()
+
+    private val chapterStateStore: ChapterStateStore by lazy {
+        StoredChapterStateStore(
+            object : ChapterStateBytes {
+                override fun load(key: String, bookId: String): ByteArray? =
+                    getKey<ByteArray>(key, bookId)
+
+                override fun save(key: String, bookId: String, value: ByteArray) {
+                    setKey<ByteArray>(key, bookId, value)
+                }
+            }
+        )
+    }
+
+    fun setChapterFilter(query: ChapterQuery) {
+        chapterQuery = query
+        refreshChapterRows()
+    }
+
+    fun toggleChapterBookmark(bookIndex: Int) = ioSafe {
+        if (!::book.isInitialized) return@ioSafe
+        val index = providerIndex(book.offset, bookIndex)
+        val bits = chapterStateStore.bookmarked(book.id).apply { flip(index) }
+        chapterStateStore.setBookmarked(book.id, bits)
+        refreshChapterRows()
+    }
+
+    fun setChapterRead(bookIndex: Int, read: Boolean) = ioSafe {
+        if (!::book.isInitialized) return@ioSafe
+        val index = providerIndex(book.offset, bookIndex)
+        val bits = chapterStateStore.read(book.id).apply { set(index, read) }
+        chapterStateStore.setRead(book.id, bits)
+        refreshChapterRows()
+    }
+
+    /** Chapter files are only listed, never opened, so a row can never trigger a fetch. */
+    private fun localChapterIndices(): Set<Int> {
+        if (!::book.isInitialized) return emptySet()
+        val ctx = context ?: return emptySet()
+        val download = getKey<DownloadFragment.DownloadData>(DOWNLOAD_FOLDER, book.id.toString())
+            ?: return emptySet()
+        val files = BookFileHandle(
+            apiName = download.apiName,
+            author = download.author,
+            name = download.name,
+            fileDir = ctx.filesDir,
+            cacheDir = ctx.cacheDir
+        )
+        return files.directoryFile().listFiles()
+            ?.mapNotNull { it.nameWithoutExtension.toIntOrNull() }
+            ?.toSet()
+            ?: emptySet()
+    }
+
+    private fun refreshChapterRows() = ioSafe {
+        if (!::book.isInitialized) return@ioSafe
+        val local = if (book.canReload) localChapterIndices() else emptySet()
+        val rows = buildChapterRows(
+            titles = chaptersTitlesInternal.map { it.asStringNull(context) ?: "" },
+            chapterCount = book.size(),
+            offset = book.offset,
+            isAvailable = { index -> !book.canReload || index in local },
+            read = chapterStateStore.read(book.id),
+            bookmarked = chapterStateStore.bookmarked(book.id),
+            query = chapterQuery,
+        )
+        _chapterRows.postValue(rows)
     }
 
     private val chapterMutex = Mutex()
@@ -1766,6 +1849,7 @@ class ReadActivityViewModel : ViewModel() {
             book.getChapterTitle(scrollIndex.index).asString(ctx)
         )
         editor.apply()
+        refreshChapterRows()
     }
 
     fun scrollToDesired(scrollIndex: ScrollIndex) {

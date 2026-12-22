@@ -18,6 +18,7 @@ import com.lagradost.quicknovel.DOWNLOAD_FOLDER
 import com.lagradost.quicknovel.DOWNLOAD_OFFSET
 import com.lagradost.quicknovel.DOWNLOAD_TOTAL
 import com.lagradost.quicknovel.EPUB_BITSET_POSITION
+import com.lagradost.quicknovel.EPUB_BOOKMARK_BITSET
 import com.lagradost.quicknovel.EPUB_CURRENT_POSITION
 import com.lagradost.quicknovel.EPUB_CURRENT_POSITION_CHAPTER
 import com.lagradost.quicknovel.EPUB_CURRENT_POSITION_SCROLL
@@ -479,6 +480,10 @@ object BookFiles {
         setKey(
             EPUB_BITSET_POSITION, to,
             getKey<ByteArray>(EPUB_BITSET_POSITION, from)
+        )
+        setKey(
+            EPUB_BOOKMARK_BITSET, to,
+            getKey<ByteArray>(EPUB_BOOKMARK_BITSET, from)
         )
 
         setKey(
