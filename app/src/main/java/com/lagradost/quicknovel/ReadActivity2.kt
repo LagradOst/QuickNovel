@@ -19,7 +19,6 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.AbsListView
 import android.widget.ArrayAdapter
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -55,6 +54,7 @@ import com.lagradost.quicknovel.mvvm.observeNullable
 import com.lagradost.quicknovel.ui.CONFIG_COLOR
 import com.lagradost.quicknovel.ui.CONFIG_FONT
 import com.lagradost.quicknovel.ui.CONFIG_FONT_BOLD
+import com.lagradost.quicknovel.ui.ChapterSheet
 import com.lagradost.quicknovel.ui.OrientationType
 import com.lagradost.quicknovel.ui.ReadingType
 import com.lagradost.quicknovel.ui.ScrollIndex
@@ -881,37 +881,10 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             binding.readToolbar.subtitle = title.asString(binding.readToolbar.context)
         }
 
-        observe(viewModel.chaptersTitles) { titles ->
+        observe(viewModel.chaptersTitles) {
             binding.readActionChapters.setOnClickListener {
-                val builderSingle: AlertDialog.Builder = AlertDialog.Builder(this)
-                //builderSingle.setIcon(R.drawable.ic_launcher)
-                val currentChapter = viewModel.desiredIndex?.index
-                // cant be too safe here
-                val validChapter =
-                    currentChapter != null && currentChapter >= 0 && currentChapter < titles.size
-                if (validChapter) {
-                    builderSingle.setTitle(titles[currentChapter].asString(this)) //  "Select Chapter"
-                } else {
-                    builderSingle.setTitle(R.string.select_chapter)
-                }
-
-                val arrayAdapter = ArrayAdapter<String>(this, R.layout.chapter_select_dialog)
-
-                arrayAdapter.addAll(titles.map { it.asString(this) })
-
-                builderSingle.setNegativeButton(R.string.cancel) { dialog, _ -> dialog.dismiss() }
-
-                builderSingle.setAdapter(arrayAdapter) { _, which ->
-                    viewModel.seekToChapter(which)
-                }
-
-                val dialog = builderSingle.create()
-                dialog.show()
-
-                dialog.listView.choiceMode = AbsListView.CHOICE_MODE_SINGLE
-                if (validChapter) {
-                    dialog.listView.setSelection(currentChapter)
-                    dialog.listView.setItemChecked(currentChapter, true)
+                if (supportFragmentManager.findFragmentByTag(ChapterSheet.TAG) == null) {
+                    ChapterSheet().show(supportFragmentManager, ChapterSheet.TAG)
                 }
             }
         }

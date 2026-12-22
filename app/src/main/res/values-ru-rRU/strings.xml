@@ -294,4 +294,22 @@
     <string name="more_spacing">Больше отступов</string>
     <string name="less_spacing">Меньше отступов</string>
     <string name="unable_to_inflate">Не удаётся создать интерфейс корректно — КРИТИЧЕСКАЯ ОШИБКА, срочно сообщите %s</string>
+
+    <string name="chapter_sheet_title">Главы</string>
+    <string name="chapter_filter_all">Все</string>
+    <string name="chapter_filter_unread">Непрочитанные</string>
+    <string name="chapter_filter_bookmarked">С закладками</string>
+    <string name="chapter_filter_downloaded">Скачанные</string>
+    <string name="chapter_filter_hint">Поиск по главам</string>
+    <string name="chapter_empty_filter">Нет глав для фильтра «%1$s»</string>
+    <string name="chapter_empty_search">Нет глав по запросу «%1$s»</string>
+    <string name="chapter_not_downloaded">Не скачано</string>
+    <string name="chapter_state_read">Прочитано</string>
+    <string name="chapter_state_unread">Не прочитано</string>
+    <string name="chapter_state_bookmarked">С закладкой</string>
+    <string name="chapter_bookmark_add">Добавить закладку</string>
+    <string name="chapter_bookmark_remove">Убрать закладку</string>
+    <string name="chapter_mark_read">Отметить как прочитанное</string>
+    <string name="chapter_mark_unread">Отметить как непрочитанное</string>
+    <string name="chapter_open_external">Открыть в другом приложении</string>
 </resources>

@@ -209,4 +209,22 @@
     <string name="download_path_key">download_path_key</string>
     <string name="download_path_pref">İndirme yolu</string>
     <string name="bionic_reading">Biyonik Okuma</string>
+
+    <string name="chapter_sheet_title">Bölümler</string>
+    <string name="chapter_filter_all">Tümü</string>
+    <string name="chapter_filter_unread">Okunmamış</string>
+    <string name="chapter_filter_bookmarked">Yer imli</string>
+    <string name="chapter_filter_downloaded">İndirilmiş</string>
+    <string name="chapter_filter_hint">Bölümleri filtrele</string>
+    <string name="chapter_empty_filter">«%1$s» filtresiyle eşleşen bölüm yok</string>
+    <string name="chapter_empty_search">«%1$s» aramasıyla eşleşen bölüm yok</string>
+    <string name="chapter_not_downloaded">İndirilmedi</string>
+    <string name="chapter_state_read">Okundu</string>
+    <string name="chapter_state_unread">Okunmadı</string>
+    <string name="chapter_state_bookmarked">Yer imli</string>
+    <string name="chapter_bookmark_add">Yer imi ekle</string>
+    <string name="chapter_bookmark_remove">Yer imini kaldır</string>
+    <string name="chapter_mark_read">Okundu olarak işaretle</string>
+    <string name="chapter_mark_unread">Okunmadı olarak işaretle</string>
+    <string name="chapter_open_external">Başka bir uygulamada aç</string>
 </resources>

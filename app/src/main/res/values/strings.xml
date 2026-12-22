@@ -344,4 +344,22 @@
     <string name="apk_installer_package_installer">PackageInstaller</string>
     <string name="spoilers">Spoilers</string>
     <string name="max_concurrent_downloads">Max parallel downloads</string>
+
+    <string name="chapter_sheet_title">Chapters</string>
+    <string name="chapter_filter_all">All</string>
+    <string name="chapter_filter_unread">Unread</string>
+    <string name="chapter_filter_bookmarked">Bookmarked</string>
+    <string name="chapter_filter_downloaded">Downloaded</string>
+    <string name="chapter_filter_hint">Filter chapters</string>
+    <string name="chapter_empty_filter">No chapters match %1$s</string>
+    <string name="chapter_empty_search">No chapters match \"%1$s\"</string>
+    <string name="chapter_not_downloaded">Not downloaded</string>
+    <string name="chapter_state_read">Read</string>
+    <string name="chapter_state_unread">Unread</string>
+    <string name="chapter_state_bookmarked">Bookmarked</string>
+    <string name="chapter_bookmark_add">Add bookmark</string>
+    <string name="chapter_bookmark_remove">Remove bookmark</string>
+    <string name="chapter_mark_read">Mark as read</string>
+    <string name="chapter_mark_unread">Mark as unread</string>
+    <string name="chapter_open_external">Open in another app</string>
 </resources>

@@ -730,6 +730,13 @@ class ReadActivityViewModel : ViewModel() {
         refreshChapterRows()
     }
 
+    val chapterOffset: Int
+        get() = if (::book.isInitialized) book.offset else 0
+
+    /** Book index of the chapter being read, or -1 before the book has a position. */
+    val currentChapterIndex: Int
+        get() = desiredIndex?.index ?: -1
+
     /** Chapter files are only listed, never opened, so a row can never trigger a fetch. */
     private fun localChapterIndices(): Set<Int> {
         if (!::book.isInitialized) return emptySet()

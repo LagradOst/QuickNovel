@@ -298,4 +298,22 @@
     <string name="operation_no_implemented">" Esta operación no está implementada."</string>
     <string name="conection_error">Error de conexión.</string>
     <string name="unknown">Desconocido</string>
+
+    <string name="chapter_sheet_title">Capítulos</string>
+    <string name="chapter_filter_all">Todos</string>
+    <string name="chapter_filter_unread">Sin leer</string>
+    <string name="chapter_filter_bookmarked">Con marcador</string>
+    <string name="chapter_filter_downloaded">Descargados</string>
+    <string name="chapter_filter_hint">Filtrar capítulos</string>
+    <string name="chapter_empty_filter">Ningún capítulo coincide con el filtro «%1$s»</string>
+    <string name="chapter_empty_search">Ningún capítulo coincide con la búsqueda «%1$s»</string>
+    <string name="chapter_not_downloaded">No descargado</string>
+    <string name="chapter_state_read">Leído</string>
+    <string name="chapter_state_unread">Sin leer</string>
+    <string name="chapter_state_bookmarked">Con marcador</string>
+    <string name="chapter_bookmark_add">Añadir marcador</string>
+    <string name="chapter_bookmark_remove">Quitar marcador</string>
+    <string name="chapter_mark_read">Marcar como leído</string>
+    <string name="chapter_mark_unread">Marcar como no leído</string>
+    <string name="chapter_open_external">Abrir en otra aplicación</string>
 </resources>
