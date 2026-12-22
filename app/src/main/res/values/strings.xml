@@ -344,4 +344,11 @@
     <string name="apk_installer_package_installer">PackageInstaller</string>
     <string name="spoilers">Spoilers</string>
     <string name="max_concurrent_downloads">Max parallel downloads</string>
+
+    <string name="search_reader_action">Search in book</string>
+    <string name="search_reader_hint">Search this book</string>
+    <string name="search_reader_counter">%1$d / %2$d</string>
+    <string name="search_reader_previous">Previous match</string>
+    <string name="search_reader_next">Next match</string>
+    <string name="search_reader_close">Close search</string>
 </resources>

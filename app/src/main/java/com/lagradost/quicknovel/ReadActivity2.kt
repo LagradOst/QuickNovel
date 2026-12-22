@@ -13,12 +13,17 @@ import android.graphics.Color
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.speech.tts.Voice
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.widget.AbsListView
 import android.widget.ArrayAdapter
 import android.widget.FrameLayout
@@ -52,6 +57,8 @@ import com.lagradost.quicknovel.databinding.SingleOverscrollChapterBinding
 import com.lagradost.quicknovel.mvvm.Resource
 import com.lagradost.quicknovel.mvvm.observe
 import com.lagradost.quicknovel.mvvm.observeNullable
+import com.lagradost.quicknovel.search.SearchHit
+import com.lagradost.quicknovel.search.SearchOutcome
 import com.lagradost.quicknovel.ui.CONFIG_COLOR
 import com.lagradost.quicknovel.ui.CONFIG_FONT
 import com.lagradost.quicknovel.ui.CONFIG_FONT_BOLD
@@ -89,6 +96,8 @@ import com.lagradost.quicknovel.util.translation.models.TranslatorAgents
 
 class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
     companion object {
+        private const val SEARCH_DEBOUNCE_MS = 250L
+
         private var _readActivity: WeakReference<ReadActivity2>? = null
         var readActivity
             get() = _readActivity?.get()
@@ -539,6 +548,98 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
         }
     }
 
+    private val searchHandler = Handler(Looper.getMainLooper())
+    private var pendingSearch: Runnable? = null
+    private var currentSearch: SearchOutcome? = null
+
+    private fun setupSearchSheet() {
+        binding.readSearchSheet.readSearchQuery.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+
+            override fun afterTextChanged(s: Editable?) {
+                scheduleSearch(s?.toString().orEmpty())
+            }
+        })
+
+        binding.readSearchSheet.readSearchClose.setOnClickListener {
+            closeSearchSheet()
+        }
+
+        binding.readSearchSheet.readSearchPrev.setOnClickListener {
+            stepSearch(-1)
+        }
+
+        binding.readSearchSheet.readSearchNext.setOnClickListener {
+            stepSearch(1)
+        }
+
+        binding.readActionSearch.setOnClickListener {
+            binding.readSearchSheet.root.isVisible = true
+            binding.readSearchSheet.readSearchQuery.requestFocus()
+            val inputMethod = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            inputMethod?.showSoftInput(
+                binding.readSearchSheet.readSearchQuery,
+                InputMethodManager.SHOW_IMPLICIT
+            )
+        }
+
+        observeNullable(viewModel.searchOutcome) { outcome ->
+            showSearchOutcome(outcome)
+        }
+    }
+
+    private fun scheduleSearch(raw: String) {
+        pendingSearch?.let { searchHandler.removeCallbacks(it) }
+        if (raw.isBlank()) {
+            pendingSearch = null
+            viewModel.startSearch(raw)
+            return
+        }
+
+        val search = Runnable { viewModel.startSearch(raw) }
+        pendingSearch = search
+        searchHandler.postDelayed(search, SEARCH_DEBOUNCE_MS)
+    }
+
+    private fun showSearchOutcome(outcome: SearchOutcome?) {
+        currentSearch = outcome
+        val hits = outcome?.hits.orEmpty()
+        val activeIndex = outcome?.activeHit ?: -1
+        val active: SearchHit? = hits.getOrNull(activeIndex)
+        val position = if (active == null) 0 else activeIndex + 1
+
+        binding.readSearchSheet.readSearchCounter.text =
+            getString(R.string.search_reader_counter, position, hits.size)
+        textAdapter.setSearchHighlights(outcome?.query.orEmpty(), hits, active)
+    }
+
+    private fun stepSearch(delta: Int) {
+        val outcome = currentSearch ?: return
+        val hits = outcome.hits
+        if (hits.isEmpty()) return
+
+        val current = outcome.activeHit.takeIf { it in hits.indices } ?: 0
+        val target = (current + delta + hits.size) % hits.size
+        currentSearch = outcome.copy(activeHit = target)
+        viewModel.selectHit(target)
+    }
+
+    private fun closeSearchSheet() {
+        pendingSearch?.let { searchHandler.removeCallbacks(it) }
+        pendingSearch = null
+        binding.readSearchSheet.readSearchQuery.text = null
+        val inputMethod = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        inputMethod?.hideSoftInputFromWindow(
+            binding.readSearchSheet.readSearchQuery.windowToken,
+            0
+        )
+        binding.readSearchSheet.root.isVisible = false
+        currentSearch = null
+        viewModel.cancelSearch()
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         // we save this just in case the user fucks it up somehow
         postDesired(binding.realText)
@@ -700,6 +801,7 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
 
     override fun onDestroy() {
         viewModel.stopTTS()
+        searchHandler.removeCallbacksAndMessages(null)
         this.unregisterReceiver(mBatInfoReceiver)
         super.onDestroy()
     }
@@ -843,6 +945,8 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             //scrollToDesired()
             viewModel.startTTS()
         }
+
+        setupSearchSheet()
 
         binding.ttsActionForward.setOnClickListener {
             viewModel.forwardsTTS()

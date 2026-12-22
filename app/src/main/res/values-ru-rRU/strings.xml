@@ -294,4 +294,11 @@
     <string name="more_spacing">Больше отступов</string>
     <string name="less_spacing">Меньше отступов</string>
     <string name="unable_to_inflate">Не удаётся создать интерфейс корректно — КРИТИЧЕСКАЯ ОШИБКА, срочно сообщите %s</string>
+
+    <string name="search_reader_action">Поиск по книге</string>
+    <string name="search_reader_hint">Поиск по тексту</string>
+    <string name="search_reader_counter">%1$d / %2$d</string>
+    <string name="search_reader_previous">Предыдущее совпадение</string>
+    <string name="search_reader_next">Следующее совпадение</string>
+    <string name="search_reader_close">Закрыть поиск</string>
 </resources>

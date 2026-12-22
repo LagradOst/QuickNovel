@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+        xmlns:app="http://schemas.android.com/apk/res-auto"
+        xmlns:tools="http://schemas.android.com/tools"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/primaryGrayBackground"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+    <EditText
+            android:id="@+id/read_search_query"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@null"
+            android:hint="@string/search_reader_hint"
+            android:imeOptions="actionSearch"
+            android:importantForAutofill="no"
+            android:inputType="text"
+            android:maxLines="1"
+            android:paddingTop="12dp"
+            android:paddingBottom="12dp"
+            android:textColor="?attr/textColor"
+            android:textColorHint="?attr/grayTextColor"
+            android:textSize="15sp"
+            tools:ignore="Autofill" />
+
+    <TextView
+            android:id="@+id/read_search_counter"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="4dp"
+            android:gravity="center"
+            android:minWidth="56dp"
+            android:textColor="?attr/textColor"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            tools:ignore="SmallSp"
+            tools:text="1 / 8" />
+
+    <ImageButton
+            android:id="@+id/read_search_prev"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/ripple_regular"
+            android:contentDescription="@string/search_reader_previous"
+            android:padding="12dp"
+            app:srcCompat="@drawable/arrow_upward_24px"
+            app:tint="?attr/white" />
+
+    <ImageButton
+            android:id="@+id/read_search_next"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/ripple_regular"
+            android:contentDescription="@string/search_reader_next"
+            android:padding="12dp"
+            app:srcCompat="@drawable/arrow_downward_24px"
+            app:tint="?attr/white" />
+
+    <ImageButton
+            android:id="@+id/read_search_close"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/ripple_regular"
+            android:contentDescription="@string/search_reader_close"
+            android:padding="12dp"
+            app:srcCompat="@drawable/close_24px"
+            app:tint="?attr/white" />
+
+</LinearLayout>

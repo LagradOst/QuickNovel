@@ -342,6 +342,12 @@
                 android:layout_height="wrap_content"
                 tools:ignore="UselessParent">
 
+            <include
+                    android:id="@+id/read_search_sheet"
+                    layout="@layout/search_sheet"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
             <TextView
                     android:visibility="gone"
                     android:id="@+id/tts_stop_time"
@@ -400,6 +406,19 @@
                         app:tint="?attr/white" />
 
                 <ImageButton
+                        android:id="@+id/read_action_search"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:background="@drawable/ripple_regular"
+                        android:contentDescription="@string/search_reader_action"
+                        android:padding="@dimen/screenEdgeMargin"
+                        app:layout_constraintEnd_toStartOf="@id/read_action_settings"
+                        app:layout_constraintStart_toEndOf="@id/read_action_chapters"
+                        app:layout_constraintTop_toTopOf="parent"
+                        app:srcCompat="@drawable/ic_search"
+                        app:tint="?attr/white" />
+
+                <ImageButton
                         android:visibility="visible"
                         android:id="@+id/read_action_settings"
                         android:layout_width="wrap_content"
@@ -408,7 +427,7 @@
                         android:contentDescription="@string/read_action_settings"
                         android:padding="@dimen/screenEdgeMargin"
                         app:layout_constraintEnd_toEndOf="parent"
-                        app:layout_constraintStart_toEndOf="@id/read_action_chapters"
+                        app:layout_constraintStart_toEndOf="@id/read_action_search"
                         app:layout_constraintTop_toTopOf="parent"
                         app:srcCompat="@drawable/ic_outline_settings_24"
                         app:tint="?attr/white" />

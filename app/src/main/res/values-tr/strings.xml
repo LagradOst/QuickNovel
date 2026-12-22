@@ -209,4 +209,11 @@
     <string name="download_path_key">download_path_key</string>
     <string name="download_path_pref">İndirme yolu</string>
     <string name="bionic_reading">Biyonik Okuma</string>
+
+    <string name="search_reader_action">Kitapta ara</string>
+    <string name="search_reader_hint">Metinde ara</string>
+    <string name="search_reader_counter">%1$d / %2$d</string>
+    <string name="search_reader_previous">Önceki eşleşme</string>
+    <string name="search_reader_next">Sonraki eşleşme</string>
+    <string name="search_reader_close">Aramayı kapat</string>
 </resources>

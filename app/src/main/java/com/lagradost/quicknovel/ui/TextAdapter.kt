@@ -4,12 +4,15 @@ import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.text.Spannable
 import android.text.SpannableString
+import android.text.TextPaint
 import android.text.method.LinkMovementMethod
+import android.text.style.BackgroundColorSpan
 import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import androidx.core.text.getSpans
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
@@ -37,6 +40,7 @@ import com.lagradost.quicknovel.databinding.SingleOverscrollChapterBinding
 import com.lagradost.quicknovel.databinding.SingleSeparatorBinding
 import com.lagradost.quicknovel.databinding.SingleTextBinding
 import com.lagradost.quicknovel.mvvm.logError
+import com.lagradost.quicknovel.search.SearchHit
 import com.lagradost.quicknovel.util.Apis
 import com.lagradost.quicknovel.util.UIHelper
 import com.lagradost.quicknovel.util.UIHelper.popupMenu
@@ -164,6 +168,19 @@ fun setHighLightedText(tv: TextView, start: Int, end: Int) {
     }
 }
 
+private const val SEARCH_MATCH_ALPHA = 0x33
+
+/** Separate span type so the TTS "rounded" annotation pass and the search pass never clear each other. */
+private open class SearchHighlightSpan(color: Int) : BackgroundColorSpan(color)
+
+private class ActiveSearchHighlightSpan(background: Int, private val foreground: Int) :
+    SearchHighlightSpan(background) {
+    override fun updateDrawState(ds: TextPaint) {
+        super.updateDrawState(ds)
+        ds.color = foreground
+    }
+}
+
 const val CONFIG_COLOR = 1 shl 0
 const val CONFIG_FONT = 1 shl 1
 const val CONFIG_SIZE = 1 shl 2
@@ -267,6 +284,8 @@ class TextAdapter(
 ) :
     NoStateAdapter<SpanDisplay>(DiffCallback()) {
     private var currentTTSLine: TTSHelper.TTSLine? = null
+    private var searchHitsByChapter: Map<Int, List<SearchHit>> = emptyMap()
+    private var activeSearchHit: SearchHit? = null
 
     fun changeHeight(height: Int): Boolean {
         if (config.toolbarHeight == height) return false
@@ -339,6 +358,12 @@ class TextAdapter(
     /** updates new onbind calls, but not current */
     fun updateTTSLine(line: TTSHelper.TTSLine?) {
         currentTTSLine = line
+    }
+
+    fun setSearchHighlights(query: String, hits: List<SearchHit>, active: SearchHit?) {
+        searchHitsByChapter = if (query.isBlank()) emptyMap() else hits.groupBy { it.chapterIndex }
+        activeSearchHit = active
+        notifyItemRangeChanged(0, itemCount)
     }
 
     /*fun getViewOffset(scrollVisibility: ScrollVisibilityItem, char: Int): Int? {
@@ -504,6 +529,7 @@ class TextAdapter(
                 // we do not have to update it with null
                 if (currentTTSLine != null)
                     this.updateTTSLine(binding, item, currentTTSLine)
+                this.updateSearchHighlights(binding, item)
             }
 
             is LoadingSpanned -> {
@@ -715,6 +741,41 @@ class TextAdapter(
             start,
             end
         )
+    }
+
+    private fun updateSearchHighlights(binding: ViewBinding, span: TextSpan) {
+        if (binding !is SingleTextBinding) return
+        val hits = searchHitsByChapter[span.index] ?: return
+
+        val text = SpannableString(binding.root.text)
+        for (stale in text.getSpans<SearchHighlightSpan>(0, text.length)) {
+            text.removeSpan(stale)
+        }
+
+        val length = text.length
+        for (hit in hits) {
+            val start = hit.charStart - span.start
+            val end = hit.charEnd - span.start
+            if (start < 0 || start >= end || end > length) continue
+
+            val active = activeSearchHit
+            val isActive = active == hit
+
+            text.setSpan(
+                if (isActive) {
+                    ActiveSearchHighlightSpan(config.textColor, config.backgroundColor)
+                } else {
+                    SearchHighlightSpan(
+                        ColorUtils.setAlphaComponent(config.textColor, SEARCH_MATCH_ALPHA)
+                    )
+                },
+                start,
+                end,
+                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+
+        binding.root.setText(text, TextView.BufferType.SPANNABLE)
     }
 
     private fun setConfig(binding: ViewBinding, config: TextConfig) {

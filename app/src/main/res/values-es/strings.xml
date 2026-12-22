@@ -298,4 +298,11 @@
     <string name="operation_no_implemented">" Esta operación no está implementada."</string>
     <string name="conection_error">Error de conexión.</string>
     <string name="unknown">Desconocido</string>
+
+    <string name="search_reader_action">Buscar en el libro</string>
+    <string name="search_reader_hint">Buscar en el texto</string>
+    <string name="search_reader_counter">%1$d / %2$d</string>
+    <string name="search_reader_previous">Coincidencia anterior</string>
+    <string name="search_reader_next">Coincidencia siguiente</string>
+    <string name="search_reader_close">Cerrar la búsqueda</string>
 </resources>
