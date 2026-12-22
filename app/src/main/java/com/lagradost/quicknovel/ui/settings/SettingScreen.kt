@@ -1,6 +1,8 @@
 package com.lagradost.quicknovel.ui.settings
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
@@ -43,6 +45,7 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import com.lagradost.cloudstream4.compose.BlackButton
 import com.lagradost.cloudstream4.compose.WhiteButton
 import com.lagradost.cloudstream4.compose.circle
@@ -157,6 +160,24 @@ object SettingScreen : SearchableSettings {
             getFilePreference(FileHelper.backup, store, stringResource(R.string.backup_location))
         val downloads =
             getFilePreference(FileHelper.epub, store, stringResource(R.string.download_path_pref))
+
+        // Android 17 gates app access to local network addresses behind a runtime permission, and
+        // FlareSolverr is usually configured with a LAN address.
+        val requestLocalNetwork =
+            rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+        val localNetworkMissing = Build.VERSION.SDK_INT >= 37 &&
+                settings.cloudflare.enabled.get() &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.ACCESS_LOCAL_NETWORK
+                ) != PackageManager.PERMISSION_GRANTED
+
+        LaunchedEffect(localNetworkMissing) {
+            if (localNetworkMissing) {
+                requestLocalNetwork.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+            }
+        }
 
         val restoreFileSelector =
             rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -401,6 +422,12 @@ object SettingScreen : SearchableSettings {
                         title = stringResource(R.string.cloudflare_enabled),
                         subtitle = stringResource(R.string.cloudflare_enabled_desc),
                         preference = settings.cloudflare.enabled,
+                        onValueChanged = { enabled ->
+                            if (enabled && Build.VERSION.SDK_INT >= 37) {
+                                requestLocalNetwork.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                            }
+                            true
+                        },
                     ),
                     Preference.PreferenceItem.EditTextPreference(
                         preference = settings.cloudflare.url,

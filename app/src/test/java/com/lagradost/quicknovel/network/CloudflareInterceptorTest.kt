@@ -1,8 +1,10 @@
 package com.lagradost.quicknovel.network
 
 import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -330,6 +332,97 @@ class CloudflareInterceptorTest {
             assertEquals(1, fallbackCount.get())
             assertEquals(0, executeCount.get())
             assertTrue(CFClearance.inflightCalls.isEmpty())
+        }
+    }
+
+    @Test
+    fun solverErrorDiscardsSessionAndRetriesOnce() {
+        val commands = CopyOnWriteArrayList<String>()
+        val destroyedSessions = CopyOnWriteArrayList<String>()
+        LocalHttpServer { exchange ->
+            val body = exchange.readBodyText()
+            val command = parseJson(body)["cmd"].asText()
+            commands.add(command)
+            if (command == "sessions.destroy") {
+                destroyedSessions.add(parseJson(body)["session"].asText())
+                exchange.respondJson(200, """{"status":"ok","message":"The session has been removed."}""")
+            } else if (commands.count { it == command } == 1) {
+                exchange.respondJson(
+                    500,
+                    """{"status":"error","message":"Error: Error solving the challenge."}""",
+                )
+            } else {
+                exchange.respondJson(
+                    200,
+                    flareResponseJson(
+                        message = "Challenge solved!",
+                        userAgent = "FlareUA/retried",
+                        cookies = listOf(solutionCookie("cf_clearance", "fresh-token", "localhost")),
+                    ),
+                )
+            }
+        }.use { flare ->
+            val settings = CloudflareSettings(
+                enabled = true,
+                url = flare.baseUrl,
+                timeoutSeconds = 5,
+                sessionName = "stale-session",
+            )
+            val store = MemoryCloudflareCookieStore()
+            val request = requestFor()
+
+            val result = CFClearance.resolveWithFlareSolver(
+                originalRequest = request,
+                onlyCookies = true,
+                settings = settings,
+                cookieStore = store,
+                baseClient = OkHttpClient(),
+            )
+
+            assertEquals("FlareUA/retried", result.solution.userAgent)
+            assertEquals(
+                listOf("request.get", "sessions.destroy", "request.get"),
+                commands,
+            )
+            assertEquals(listOf("stale-session"), destroyedSessions)
+        }
+    }
+
+    @Test
+    fun solverErrorDoesNotReplayPostButStillDiscardsSession() {
+        val commands = CopyOnWriteArrayList<String>()
+        LocalHttpServer { exchange ->
+            val body = exchange.readBodyText()
+            commands.add(parseJson(body)["cmd"].asText())
+            exchange.respondJson(
+                500,
+                """{"status":"error","message":"Error: Error solving the challenge."}""",
+            )
+        }.use { flare ->
+            val settings = CloudflareSettings(
+                enabled = true,
+                url = flare.baseUrl,
+                timeoutSeconds = 5,
+                sessionName = "stale-session",
+            )
+            val store = MemoryCloudflareCookieStore()
+            val request = Request.Builder()
+                .url(testUrl("localhost", "/target"))
+                .post("field=value".toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+                .build()
+
+            val failure = assertThrows(IOException::class.java) {
+                CFClearance.resolveWithFlareSolver(
+                    originalRequest = request,
+                    onlyCookies = false,
+                    settings = settings,
+                    cookieStore = store,
+                    baseClient = OkHttpClient(),
+                )
+            }
+
+            assertTrue(failure.message.orEmpty().contains("Error solving the challenge"))
+            assertEquals(listOf("request.post", "sessions.destroy"), commands)
         }
     }
 

@@ -277,6 +277,7 @@ class CloudflareInterceptor(
 object CFClearance {
     private const val MAX_TIMEOUT_SECONDS = 2_000_000L
     private const val MAX_TIMEOUT_MILLIS = Int.MAX_VALUE.toLong()
+    private const val ERROR_STATUS = "error"
 
     private val mutex = Mutex()
     private val mapper = jacksonObjectMapper().configure(
@@ -307,6 +308,11 @@ object CFClearance {
         val cookies: List<FlareSolverCookie>? = null,
         val returnOnlyCookies: Boolean? = null,
         val postData: String? = null,
+    )
+
+    data class FlareSolverrSessionCommand(
+        val cmd: String,
+        val session: String,
     )
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -384,16 +390,62 @@ object CFClearance {
             .post(mapper.writeValueAsString(payload).toRequestBody(jsonMediaType))
             .build()
         val client = buildClient(baseClient, settings.timeoutSeconds)
+        val sessionName = settings.sessionName.trim()
         return runBlocking {
             mutex.withLock {
-                client.newCall(httpRequest).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        throw IOException("FlareSolverr request failed with HTTP ${response.code}")
+                val first = submit(client, httpRequest)
+                first.response?.let { return@withLock it }
+                // A session left idle can end up rejected by Cloudflare, and every later request
+                // reuses it. Dropping it lets FlareSolverr create a fresh one on the next call.
+                if (sessionName.isNotBlank()) {
+                    destroySession(client, endpoint, sessionName)
+                    if (originalRequest.method != "POST") {
+                        val retried = submit(client, httpRequest)
+                        retried.response?.let { return@withLock it }
+                        throw IOException("FlareSolverr request failed: ${retried.failure}")
                     }
-                    val body = response.body?.string() ?: throw IOException("FlareSolverr returned an empty body")
-                    mapper.readValue(body, FlareSolverResponse::class.java)
                 }
+                throw IOException("FlareSolverr request failed: ${first.failure}")
             }
+        }
+    }
+
+    private data class Submission(
+        val response: FlareSolverResponse? = null,
+        val failure: String = "",
+    )
+
+    private fun submit(client: OkHttpClient, request: Request): Submission {
+        return client.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            val parsed = runCatching {
+                mapper.readValue(body, FlareSolverResponse::class.java)
+            }.getOrNull()
+            if (response.isSuccessful && parsed != null && parsed.status != ERROR_STATUS) {
+                Submission(response = parsed)
+            } else {
+                val reason = parsed?.message?.takeIf { it.isNotBlank() }
+                Submission(
+                    failure = if (reason == null) {
+                        "HTTP ${response.code}"
+                    } else {
+                        "HTTP ${response.code}: $reason"
+                    }
+                )
+            }
+        }
+    }
+
+    private fun destroySession(client: OkHttpClient, endpoint: String, sessionName: String) {
+        runCatching {
+            val payload = mapper.writeValueAsString(
+                FlareSolverrSessionCommand(cmd = "sessions.destroy", session = sessionName)
+            )
+            val request = Request.Builder()
+                .url(endpoint)
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(request).execute().close()
         }
     }
 
