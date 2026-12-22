@@ -53,7 +53,7 @@ class ChapterStateStoreTest {
     }
 
     @Test
-    fun aReKeyedBookCarriesItsStateAndKeepsTheOldKey() {
+    fun savingStateUnderASecondBookIdLeavesTheFirstIdIntact() {
         val store = StoredChapterStateStore(InMemoryBytes())
         val firstId = 100
         val secondId = 200
