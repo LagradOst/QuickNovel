@@ -22,6 +22,7 @@ import com.lagradost.quicknovel.DOWNLOAD_OFFSET
 import com.lagradost.quicknovel.EPUB_EXPECTED_CONTENT
 import com.lagradost.quicknovel.ErrorLoadingException
 import com.lagradost.quicknovel.FileHelper
+import com.lagradost.quicknovel.HISTORY_FOLDER
 import com.lagradost.quicknovel.QuickStreamData
 import com.lagradost.quicknovel.QuickStreamMetaData
 import com.lagradost.quicknovel.R
@@ -30,6 +31,7 @@ import com.lagradost.quicknovel.downloader.BookState.updateState
 import com.lagradost.quicknovel.mvvm.logError
 import com.lagradost.quicknovel.ui.common.ImmutableSearchResponse
 import com.lagradost.quicknovel.util.Apis.Companion.getApiFromName
+import com.lagradost.quicknovel.util.ResultCached
 import com.lagradost.quicknovel.util.cmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
@@ -53,6 +55,19 @@ import kotlin.contracts.contract
 private data class FileChapter(
     val title: String,
     val content: Element,
+)
+
+/**
+ * One chapter of a book opened from the chapter files stored for it.
+ *
+ * [index] is the provider chapter index, so the offset the download began at is already applied and
+ * the same chapter keeps the same index in the online view. [stored] reports whether the text of
+ * that chapter is on disk right now; a chapter that is not stored is listed, never fetched.
+ */
+data class StoredChapter(
+    val index: Int,
+    val title: String,
+    val stored: Boolean,
 )
 
 /**
@@ -212,6 +227,114 @@ object BookReader {
         myIntent.setDataAndType(uri, "quickstream")
         activity.startActivity(myIntent)
         ImmutableSearchResponse.addToHistory(response = response)
+    }
+
+    /**
+     * Lists the chapter files [directory] holds for a book whose download began at chapter [offset].
+     *
+     * The result is in the book's own reading order: the first entry is chapter [offset] and the
+     * last one is the highest chapter that is stored. A file that is missing keeps its place with
+     * `stored = false` rather than closing the gap, so callers can tell a chapter that is empty
+     * from one that is simply not there. The first line of a chapter file is its title.
+     */
+    fun storedChapters(directory: File, offset: Int): List<StoredChapter> {
+        val files = directory.listFiles()?.mapNotNull { file ->
+            if (!file.isFile) return@mapNotNull null
+            val name = file.nameWithoutExtension
+            /** A name like "007" parses to the same chapter as "7", so skip it */
+            if (name.startsWith("0") && name != "0") return@mapNotNull null
+            val index = name.toIntOrNull() ?: return@mapNotNull null
+            if (index < offset) return@mapNotNull null
+            index to file
+        } ?: return emptyList()
+
+        if (files.isEmpty()) return emptyList()
+
+        val byIndex = files.toMap()
+        val last = files.maxOf { (index, _) -> index }
+        return (offset..last).map { index ->
+            val file = byIndex[index]
+            StoredChapter(
+                index = index,
+                title = file?.chapterTitle().orEmpty(),
+                stored = file != null,
+            )
+        }
+    }
+
+    private fun File.chapterTitle(): String? = try {
+        bufferedReader().use { reader -> reader.readLine() }
+    } catch (_: Throwable) {
+        null
+    }
+
+    /**
+     * Opens [response] in the built-in reader from the chapter files already stored for it, one
+     * stored file per chapter.
+     *
+     * Nothing is merged into an EPUB, regenerated or cached on this path, and no chapter is fetched:
+     * every chapter carries no source url, so a chapter whose file is missing stays unavailable
+     * instead of being downloaded to fill the gap. Positions are the provider's chapter indices,
+     * offset by the chapter the download began at, matching the online view and the stored files.
+     *
+     * Returns false, having done nothing, when the book has no stored chapter file or its stream
+     * could not be written; the caller then keeps the merged EPUB path.
+     */
+    suspend fun openStoredChapters(response: ImmutableSearchResponse): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                val activity = activity ?: return@withContext false
+                if (response.isImported) return@withContext false
+                val id = response.id ?: return@withContext false
+
+                val files = BookHandle.from(context = activity, response = response, id = id).files
+                val offset = getKey<Int>(DOWNLOAD_OFFSET, id.toString()) ?: 0
+                val chapters = storedChapters(files.directoryFile(), offset)
+                if (chapters.none { chapter -> chapter.stored }) return@withContext false
+
+                val data = QuickStreamData(
+                    QuickStreamMetaData(
+                        response.author,
+                        response.name,
+                        response.apiName,
+                    ),
+                    null,
+                    chapters.map { chapter ->
+                        ChapterData(name = chapter.title, url = "")
+                    }.toMutableList()
+                )
+
+                val uri = activity.createQuickStream(data) ?: return@withContext false
+                val myIntent = Intent(activity, ReadActivity2::class.java)
+                myIntent.setDataAndType(uri, "quickstream")
+                activity.startActivity(myIntent)
+                ImmutableSearchResponse.addToHistory(response = response)
+                true
+            } catch (t: Throwable) {
+                logError(t)
+                false
+            }
+        }
+
+    /**
+     * Hands the book with [bookId] off as one merged EPUB, regenerating it when the stored chapters
+     * changed since the last write, and lets the external-reader setting decide whether another app
+     * or the built-in EPUB view receives it. The stored chapter files are left untouched.
+     *
+     * The record the book was opened with is read back from history, so a caller holding only the id
+     * of the open book can hand it off without rebuilding a response.
+     */
+    suspend fun exportEpub(bookId: Int, generating: () -> Unit = {}) {
+        val cached = getKey<ResultCached>(HISTORY_FOLDER, bookId.toString())
+        if (cached == null) {
+            showToast(R.string.error_loading_novel)
+            return
+        }
+        readEpub(
+            response = ImmutableSearchResponse.from(cached),
+            allowCache = true,
+            generating = generating
+        )
     }
 
     @OptIn(ExperimentalContracts::class)

@@ -226,6 +226,7 @@ class DownloadViewModel2(
     private fun readEpub(response: ImmutableSearchResponse) = viewModelScope.launch {
         val id = response.id!!
         try {
+            if (BookReader.openStoredChapters(response)) return@launch
             BookReader.readEpub(response, generating = {
                 updateState {
                     copy(pages = pages.updateRow(0) {

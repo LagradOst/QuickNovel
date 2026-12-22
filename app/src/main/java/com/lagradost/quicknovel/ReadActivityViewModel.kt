@@ -234,7 +234,18 @@ class QuickBook(val data: QuickStreamData) : AbstractBook() {
         name = data.meta.name,
         author = data.meta.author
     )
-    override val offset: Int = 0
+
+    /**
+     * A stream of chapters already stored on disk carries no source url, because nothing about it
+     * may be fetched, and its first chapter is the one its download began at. A stream built from a
+     * provider listing carries urls and starts at the provider's chapter 0.
+     */
+    private val fromStoredFiles: Boolean =
+        data.data.isNotEmpty() && data.data.all { chapter -> chapter.url.isBlank() }
+
+    override val offset: Int =
+        if (fromStoredFiles) getKey<Int>(DOWNLOAD_OFFSET, id.toString()) ?: 0 else 0
+
     override fun resolveUrl(url: String): String {
         return Apis.getApiFromNameNull(data.meta.apiName)?.fixUrl(url) ?: url
     }
@@ -275,9 +286,13 @@ class QuickBook(val data: QuickStreamData) : AbstractBook() {
             cacheDir = ctx.cacheDir
         )
         files.directoryFile().mkdirs()
-        val file = files.chapterFile(index)
+        val chapterIndex = offset + index
+        val file = files.chapterFile(chapterIndex)
         if (!file.exists()) {
             val chapter = data.data[index]
+            if (chapter.url.isBlank()) {
+                throw ErrorLoadingException("Chapter is not stored")
+            }
             val api = Apis.getApiFromNameOrNull(data.meta.apiName)
                 ?: throw ErrorLoadingException("No api")
             resetApiLastRequestTime(api = api, handle = null)
@@ -286,15 +301,15 @@ class QuickBook(val data: QuickStreamData) : AbstractBook() {
                 api = api,
                 chapterUrl = chapter.url,
                 chapterName = chapter.name,
-                chapterIndex = index,
+                chapterIndex = chapterIndex,
             )
             if (!success) {
                 throw ErrorLoadingException("Chapter failed")
             }
             BookState.updateDownloadState(id = files.id, notify = false) {
                 copy(
-                    downloadedChapters = downloadedChapters.copy().apply { set(index) },
-                    pendingChapters = pendingChapters.copy().apply { clear(index) }
+                    downloadedChapters = downloadedChapters.copy().apply { set(chapterIndex) },
+                    pendingChapters = pendingChapters.copy().apply { clear(chapterIndex) }
                 )
             }
         }
