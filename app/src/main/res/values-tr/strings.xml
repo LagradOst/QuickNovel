@@ -227,4 +227,5 @@
     <string name="chapter_mark_read">Okundu olarak işaretle</string>
     <string name="chapter_mark_unread">Okunmadı olarak işaretle</string>
     <string name="chapter_open_external">Başka bir uygulamada aç</string>
+    <string name="chapter_untitled">Bölüm %1$d</string>
 </resources>

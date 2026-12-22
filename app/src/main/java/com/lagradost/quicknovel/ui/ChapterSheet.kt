@@ -140,9 +140,14 @@ private class ChapterSheetAdapter(
         val binding = holder.view as? ChapterRowBinding ?: return
         val context = binding.root.context
         val current = item.index == currentIndex()
+        val title = if (item.title.isBlank()) {
+            context.getString(R.string.chapter_untitled, item.index + 1)
+        } else {
+            item.title
+        }
 
         binding.chapterRowCurrent.isInvisible = !current
-        binding.chapterRowTitle.text = item.title
+        binding.chapterRowTitle.text = title
         binding.chapterRowTitle.typeface =
             if (current) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         binding.chapterRowTitle.setTextColor(
@@ -180,7 +185,7 @@ private class ChapterSheetAdapter(
 
         binding.root.apply {
             contentDescription = listOfNotNull(
-                item.title,
+                title,
                 context.getString(
                     if (item.read) R.string.chapter_state_read else R.string.chapter_state_unread
                 ),

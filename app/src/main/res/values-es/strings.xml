@@ -316,4 +316,5 @@
     <string name="chapter_mark_read">Marcar como leído</string>
     <string name="chapter_mark_unread">Marcar como no leído</string>
     <string name="chapter_open_external">Abrir en otra aplicación</string>
+    <string name="chapter_untitled">Capítulo %1$d</string>
 </resources>

@@ -362,4 +362,5 @@
     <string name="chapter_mark_read">Mark as read</string>
     <string name="chapter_mark_unread">Mark as unread</string>
     <string name="chapter_open_external">Open in another app</string>
+    <string name="chapter_untitled">Chapter %1$d</string>
 </resources>

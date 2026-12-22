@@ -312,4 +312,5 @@
     <string name="chapter_mark_read">Отметить как прочитанное</string>
     <string name="chapter_mark_unread">Отметить как непрочитанное</string>
     <string name="chapter_open_external">Открыть в другом приложении</string>
+    <string name="chapter_untitled">Глава %1$d</string>
 </resources>
