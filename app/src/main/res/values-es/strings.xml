@@ -6,7 +6,7 @@
     <string name="general">General</string>
     <string name="unknown">Desconocido</string>
     <string name="none">@string/type_none</string>
-    <string name="all">Ver todos</string>
+    <string name="all">Todos</string>
     <string name="color">Color</string>
     <string name="transparency">Transparencia</string>
     <string name="refresh">Actualizar</string>
@@ -42,7 +42,7 @@
     <string name="select_location">Elegir ubicación</string>
     <string name="poster_descript">Póster</string>
     <string name="shadow_descript">Sombra</string>
-    <string name="has_read">Has leído</string>
+    <string name="has_read">Leídos</string>
     <string name="chapter">Capítulo</string>
     <string name="chapters">Capítulos</string>
     <string name="reviews_to_top">Arriba</string>
@@ -72,7 +72,7 @@
     <string name="download_path_pref">Ruta de descarga</string>
     <string name="download_started">Descarga iniciada</string>
     <string name="download_failed">Error en descarga</string>
-    <string name="downloaded">Descargado</string>
+    <string name="downloaded">Descargados</string>
     <string name="re_downloaded">Volver a descargar</string>
     <string name="generate_epub">Generar EPUB</string>
     <string name="generating_epub">Generando EPUB</string>
@@ -222,7 +222,7 @@
     <string name="grid_view">Cuadrícula</string>
     <string name="list_view">Lista</string>
     <string name="show_app_updates">Mostrar actualizaciones</string>
-    <string name="show_app_updates_desc">Buscar actualizaciones automáticamente al iniciar</string>
+    <string name="show_app_updates_desc">Buscar actualizaciones de la app automáticamente al iniciar</string>
     <string name="external_reader">Lector externo</string>
     <string name="external_reader_desc">Utilizar una aplicación externa para leer</string>
     <string name="remove_bloat">Eliminar contenido innecesario</string>
@@ -230,12 +230,12 @@
     <string name="check_for_update">Buscar actualizaciones</string>
     <string name="new_update_found_format">¡Nueva actualización disponible!\n %s -> %s</string>
     <string name="no_update_found">No hay actualización</string>
-    <string name="skip_update">Omitir esta versión</string>
+    <string name="skip_update">Omitir</string>
     <string name="update_notification_downloading">Descargando actualización</string>
     <string name="apk_installer_settings">Cambiar instalador de APKs</string>
     <string name="apk_installer_settings_des">Algunos dispositivos no soportan el nuevo instalador de paquetes. Prueba la opción Legacy si las actualizaciones no se instalan.</string>
     <string name="apk_installer_legacy">Legacy</string>
-    <string name="apk_installer_package_installer">Por defecto</string>
+    <string name="apk_installer_package_installer">Package Installer</string>
     <string name="reset_value">Restaurar valores por defecto</string>
 
     <!-- Copias de Seguridad (Backup) -->
