@@ -5,7 +5,8 @@ package com.lagradost.quicknovel.reader.chapters
  *
  * [index] is the provider chapter index, so the book's offset is already applied and the
  * same chapter of the same novel carries the same [index] whatever offset the book was
- * opened with.
+ * opened with. [available] only says whether the text is already local; [openable] is the
+ * separate question of whether tapping the row can show the chapter.
  */
 data class ChapterRow(
     val index: Int,
@@ -13,4 +14,5 @@ data class ChapterRow(
     val read: Boolean,
     val bookmarked: Boolean,
     val available: Boolean,
+    val openable: Boolean = available,
 )

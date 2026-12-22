@@ -745,6 +745,7 @@ class ReadActivityViewModel : ViewModel() {
             read = chapterStateStore.read(book.id),
             bookmarked = chapterStateStore.bookmarked(book.id),
             query = chapterQuery,
+            canFetch = book.canReload,
         )
         _chapterRows.postValue(rows)
     }

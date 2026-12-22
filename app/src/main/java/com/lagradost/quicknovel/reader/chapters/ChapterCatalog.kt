@@ -15,7 +15,8 @@ fun providerIndex(offset: Int, bookIndex: Int): Int = offset + bookIndex
 /**
  * Builds the rows shown for a book. [isAvailable] and both bitsets are read in provider index
  * space, matching [ChapterRow.index]; selecting several filters keeps a row that matches any of
- * them, and [ChapterFilter.Downloaded] matches a row whose text is already local.
+ * them, and [ChapterFilter.Downloaded] matches a row whose text is already local. [canFetch]
+ * only decides whether a row without local text can still be opened.
  */
 fun buildChapterRows(
     titles: List<String>,
@@ -25,6 +26,7 @@ fun buildChapterRows(
     read: BitSet,
     bookmarked: BitSet,
     query: ChapterQuery,
+    canFetch: Boolean = false,
 ): List<ChapterRow> {
     val text = query.text.trim()
     val filters = query.filters
@@ -32,12 +34,14 @@ fun buildChapterRows(
 
     for (bookIndex in 0 until chapterCount) {
         val index = providerIndex(offset, bookIndex)
+        val available = isAvailable(index)
         val row = ChapterRow(
             index = index,
             title = titles.getOrElse(bookIndex) { "" },
             read = read.get(index),
             bookmarked = bookmarked.get(index),
-            available = isAvailable(index),
+            available = available,
+            openable = available || canFetch,
         )
         if (matches(row, filters, text)) rows.add(row)
     }
