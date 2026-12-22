@@ -399,7 +399,7 @@
                         android:background="@drawable/ripple_regular"
                         android:contentDescription="@string/read_action_chapters"
                         android:padding="@dimen/screenEdgeMargin"
-                        app:layout_constraintEnd_toStartOf="@id/read_action_settings"
+                        app:layout_constraintEnd_toStartOf="@id/read_action_search"
                         app:layout_constraintStart_toEndOf="@+id/read_action_tts"
                         app:layout_constraintTop_toTopOf="parent"
                         app:srcCompat="@drawable/ic_baseline_list_24"

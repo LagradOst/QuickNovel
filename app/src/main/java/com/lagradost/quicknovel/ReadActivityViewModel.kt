@@ -170,6 +170,10 @@ class PreferenceDelegateLiveView<T : Any>(
     }
 }
 
+private const val MAX_SEARCH_HITS = 2_000
+private const val CHAPTER_READY_POLLS = 40
+private const val CHAPTER_READY_POLL_MS = 50L
+
 abstract class AbstractBook {
     abstract val id: Int
     abstract val offset: Int
@@ -263,18 +267,23 @@ class QuickBook(val data: QuickStreamData) : AbstractBook() {
         return data.data[index].url
     }
 
-    override fun hasLocalChapter(index: Int): Boolean {
-        val ctx = context ?: return false
-        // Existence probe only: getChapterData would run mkdirs() on this directory.
-        val files = BookFileHandle(
+    private var chapterFiles: BookFileHandle? = null
+
+    private fun bookFiles(): BookFileHandle? {
+        val ctx = context ?: return null
+        val cached = chapterFiles
+        if (cached != null) return cached
+        return BookFileHandle(
             apiName = data.meta.apiName,
             author = data.meta.author,
             name = data.meta.name,
             fileDir = ctx.filesDir,
             cacheDir = ctx.cacheDir
-        )
-        return files.chapterFile(index).exists()
+        ).also { chapterFiles = it }
     }
+
+    override fun hasLocalChapter(index: Int): Boolean =
+        bookFiles()?.chapterFile(index)?.exists() == true
 
     override suspend fun getChapterData(index: Int, reload: Boolean): String {
         val ctx = context ?: throw ErrorLoadingException("Invalid context")
@@ -751,6 +760,7 @@ class ReadActivityViewModel : ViewModel() {
     @Volatile
     private var searchState: SearchOutcome? = null
     private var searchJob: Job? = null
+    private var navigationJob: Job? = null
 
     fun startSearch(raw: String) {
         val query = SearchQuery(raw)
@@ -759,6 +769,7 @@ class ReadActivityViewModel : ViewModel() {
         searchState = null
         _searchOutcome.postValue(null)
         if (query.isEmpty) return
+        if (!this::book.isInitialized) return
 
         searchJob = viewModelScope.launch(Dispatchers.IO) {
             val outcome = scanBook(query)
@@ -784,10 +795,24 @@ class ReadActivityViewModel : ViewModel() {
         _searchOutcome.postValue(active)
 
         val target = ScrollIndex(hit.chapterIndex, hit.innerIndex, hit.charStart)
-        desiredIndex = target
-        ioSafe {
+        navigationJob?.cancel()
+        navigationJob = viewModelScope.launch(Dispatchers.IO) {
+            awaitChapterReady(hit.chapterIndex)
+            if (!isActive) return@launch
             loadIndividualChapter(hit.chapterIndex, reload = false, notify = false)
+            if (!isActive) return@launch
+            desiredIndex = target
             scrollToDesired(target)
+        }
+    }
+
+    /** a chapter already mid-preload would make the load a no-op and the seek impossible */
+    private suspend fun awaitChapterReady(index: Int) {
+        repeat(CHAPTER_READY_POLLS) {
+            chapterMutex.withLock {
+                if (index !in loading && chapterData.contains(index)) return
+            }
+            delay(CHAPTER_READY_POLL_MS)
         }
     }
 
@@ -796,12 +821,12 @@ class ReadActivityViewModel : ViewModel() {
 
     private suspend fun scanBook(query: SearchQuery): SearchOutcome {
         val chapterCount = book.size()
-        val local = BooleanArray(chapterCount) { book.hasLocalChapter(it) }
-        val plan = planScan(chapterCount, currentIndex) { local[it] }
+        val plan = planScan(chapterCount, currentIndex) { book.hasLocalChapter(it) }
         val hits = ArrayList<SearchHit>()
         var scanned = 0
 
         for (index in plan) {
+            if (hits.size >= MAX_SEARCH_HITS) break
             val chapterHits = searchChapter(index, query) ?: continue
             scanned++
             hits.addAll(chapterHits)
@@ -813,8 +838,8 @@ class ReadActivityViewModel : ViewModel() {
             hits = sorted,
             activeHit = if (sorted.isEmpty()) -1 else 0,
             scannedChapters = scanned,
-            skippedChapters = local.count { !it },
-            truncated = plan.size >= MAX_SCAN_CHAPTERS,
+            skippedChapters = (0 until chapterCount).count { !book.hasLocalChapter(it) },
+            truncated = plan.size >= MAX_SCAN_CHAPTERS || hits.size >= MAX_SEARCH_HITS,
         )
     }
 
@@ -828,8 +853,8 @@ class ReadActivityViewModel : ViewModel() {
         collectHits(spans, index, query)
     } catch (e: CancellationException) {
         throw e
-    } catch (t: Throwable) {
-        logError(t)
+    } catch (e: Exception) {
+        logError(e)
         null
     }
 

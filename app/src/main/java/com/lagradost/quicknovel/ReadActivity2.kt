@@ -419,15 +419,20 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
     private var cachedChapter: List<SpanDisplay> = emptyList()
     private fun scrollToDesired() {
         val desired: ScrollIndex = viewModel.desiredIndex ?: return
-        val adapterPosition =
-            cachedChapter.indexOfFirst { display -> display.index == desired.index && display.innerIndex == desired.innerIndex }
+        val textPosition = cachedChapter.indexOfFirst { display ->
+            display is TextSpan && display.index == desired.index && display.innerIndex == desired.innerIndex
+        }
+        val adapterPosition = if (textPosition != -1) textPosition else
+            cachedChapter.indexOfFirst { display ->
+                display.index == desired.index && display.innerIndex == desired.innerIndex
+            }
         if (adapterPosition == -1) return
 
         //val offset = 7.toPx
         textLayoutManager.scrollToPositionWithOffset(adapterPosition, 1)
 
-        // don't inner-seek if zero because that is chapter break
-        if (desired.innerIndex == 0) return
+        // a chapter break row carries no text, so there is nothing to inner-seek
+        if (cachedChapter[adapterPosition] !is TextSpan) return
 
         binding.realText.post {
             getAllLines().also { postLines(it) }.firstOrNull { line ->
@@ -798,6 +803,14 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             // binding.realText.translationY =
             //     overscrollMaxTranslation * currentOverScrollValue //alpha = (1.0f - currentOverScrollValue.absoluteValue)
         }
+
+    override fun onBackPressed() {
+        if (binding.readSearchSheet.root.isVisible) {
+            closeSearchSheet()
+            return
+        }
+        super.onBackPressed()
+    }
 
     override fun onDestroy() {
         viewModel.stopTTS()
