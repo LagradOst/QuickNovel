@@ -56,6 +56,12 @@ import com.lagradost.quicknovel.mvvm.safeApiCall
 import com.lagradost.quicknovel.mvvm.safeAsync
 import com.lagradost.quicknovel.mvvm.throwableToResource
 import com.lagradost.quicknovel.providers.RedditProvider
+import com.lagradost.quicknovel.search.MAX_SCAN_CHAPTERS
+import com.lagradost.quicknovel.search.SearchHit
+import com.lagradost.quicknovel.search.SearchOutcome
+import com.lagradost.quicknovel.search.SearchQuery
+import com.lagradost.quicknovel.search.findMatches
+import com.lagradost.quicknovel.search.planScan
 import com.lagradost.quicknovel.ui.OrientationType
 import com.lagradost.quicknovel.ui.ReadingType
 import com.lagradost.quicknovel.ui.ScrollIndex
@@ -79,7 +85,9 @@ import io.noties.markwon.html.HtmlPlugin
 import io.noties.markwon.image.AsyncDrawable
 import io.noties.markwon.image.AsyncDrawableSpan
 import io.noties.markwon.image.ImageSizeResolver
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -197,6 +205,8 @@ abstract class AbstractBook {
     @Throws
     abstract suspend fun getChapterData(index: Int, reload: Boolean): String
 
+    open fun hasLocalChapter(index: Int): Boolean = true
+
     abstract fun expand(last: String): Boolean
 
     @WorkerThread
@@ -251,6 +261,19 @@ class QuickBook(val data: QuickStreamData) : AbstractBook() {
 
     override fun getLoadingStatus(index: Int): String {
         return data.data[index].url
+    }
+
+    override fun hasLocalChapter(index: Int): Boolean {
+        val ctx = context ?: return false
+        // Existence probe only: getChapterData would run mkdirs() on this directory.
+        val files = BookFileHandle(
+            apiName = data.meta.apiName,
+            author = data.meta.author,
+            name = data.meta.name,
+            fileDir = ctx.filesDir,
+            cacheDir = ctx.cacheDir
+        )
+        return files.chapterFile(index).exists()
     }
 
     override suspend fun getChapterData(index: Int, reload: Boolean): String {
@@ -451,6 +474,8 @@ class RegularBook(val data: EpubBook) : AbstractBook() {
         }
         return resource.body().html()
     }
+
+    override fun hasLocalChapter(index: Int): Boolean = true
 
     override suspend fun getChapterData(index: Int, reload: Boolean): String {
         val start = allTocReferences[index].resource
@@ -717,6 +742,127 @@ class ReadActivityViewModel : ViewModel() {
         _loadingStatus.postValue(Resource.Loading())
         loadIndividualChapter(currentIndex, reload = false, notify = true, postLoading = true)
         updateReadArea(seekToDesired = true)
+    }
+
+    private val _searchOutcome: MutableLiveData<SearchOutcome?> =
+        MutableLiveData<SearchOutcome?>(null)
+    val searchOutcome: LiveData<SearchOutcome?> = _searchOutcome
+
+    @Volatile
+    private var searchState: SearchOutcome? = null
+    private var searchJob: Job? = null
+
+    fun startSearch(raw: String) {
+        val query = SearchQuery(raw)
+        searchJob?.cancel()
+        searchJob = null
+        searchState = null
+        _searchOutcome.postValue(null)
+        if (query.isEmpty) return
+
+        searchJob = viewModelScope.launch(Dispatchers.IO) {
+            val outcome = scanBook(query)
+            if (isActive) {
+                searchState = outcome
+                _searchOutcome.postValue(outcome)
+            }
+        }
+    }
+
+    fun cancelSearch() {
+        searchJob?.cancel()
+        searchJob = null
+        searchState = null
+        _searchOutcome.postValue(null)
+    }
+
+    fun selectHit(index: Int) {
+        val outcome = searchState ?: return
+        val hit = outcome.hits.getOrNull(index) ?: return
+        val active = outcome.copy(activeHit = index)
+        searchState = active
+        _searchOutcome.postValue(active)
+
+        val target = ScrollIndex(hit.chapterIndex, hit.innerIndex, hit.charStart)
+        desiredIndex = target
+        ioSafe {
+            loadIndividualChapter(hit.chapterIndex, reload = false, notify = false)
+            scrollToDesired(target)
+        }
+    }
+
+    fun hitsForChapter(chapterIndex: Int): List<SearchHit> =
+        searchState?.hits?.filter { it.chapterIndex == chapterIndex } ?: emptyList()
+
+    private suspend fun scanBook(query: SearchQuery): SearchOutcome {
+        val chapterCount = book.size()
+        val local = BooleanArray(chapterCount) { book.hasLocalChapter(it) }
+        val plan = planScan(chapterCount, currentIndex) { local[it] }
+        val hits = ArrayList<SearchHit>()
+        var scanned = 0
+
+        for (index in plan) {
+            val chapterHits = searchChapter(index, query) ?: continue
+            scanned++
+            hits.addAll(chapterHits)
+        }
+
+        val sorted = hits.sortedWith(compareBy({ it.chapterIndex }, { it.charStart }))
+        return SearchOutcome(
+            query = query.normalized,
+            hits = sorted,
+            activeHit = if (sorted.isEmpty()) -1 else 0,
+            scannedChapters = scanned,
+            skippedChapters = local.count { !it },
+            truncated = plan.size >= MAX_SCAN_CHAPTERS,
+        )
+    }
+
+    private suspend fun searchChapter(index: Int, query: SearchQuery): List<SearchHit>? = try {
+        val text = book.getChapterData(index, reload = false)
+        val settings = context?.let { AppSettings(it) }
+        val rawText = preParseHtml(text, settings?.reader?.authorNotes?.get() ?: false)
+        val spans = markwonMutex.withLock {
+            parseTextToSpans(markwon.render(markwon.parse(rawText)), index)
+        }
+        collectHits(spans, index, query)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        logError(t)
+        null
+    }
+
+    private fun collectHits(
+        spans: List<TextSpan>,
+        chapterIndex: Int,
+        query: SearchQuery,
+    ): List<SearchHit> {
+        val hits = ArrayList<SearchHit>()
+        for (span in spans) {
+            for (match in findMatches(span.text, query)) {
+                hits.add(
+                    SearchHit(
+                        chapterIndex = chapterIndex,
+                        charStart = span.start + match.first,
+                        charEnd = span.start + match.last + 1,
+                        innerIndex = span.innerIndex,
+                        snippet = buildSnippet(span.text, match),
+                    )
+                )
+            }
+        }
+        return hits
+    }
+
+    private fun buildSnippet(text: CharSequence, match: IntRange): String {
+        val window = minOf(60, text.length)
+        val windowStart = match.first + (match.last - match.first) / 2 - window / 2
+        val from = windowStart.coerceIn(0, text.length - window)
+        return text.subSequence(from, from + window).toString()
+            .replace('\n', ' ')
+            .replace('\r', ' ')
+            .trim()
     }
 
     private suspend fun updateIndexAsync(
