@@ -702,6 +702,7 @@ class ResultViewModel2(
     private fun readEpub(response: ImmutableSearchResponse) = viewModelScope.launch {
         withContext(Dispatchers.Default) {
             try {
+                if (BookReader.openStoredChapters(response)) return@withContext
                 BookReader.readEpub(response) {
                     updateState {
                         copy(response = this@updateState.response?.copy(generating = true))

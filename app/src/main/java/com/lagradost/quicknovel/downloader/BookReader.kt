@@ -2,6 +2,7 @@ package com.lagradost.quicknovel.downloader
 
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import androidx.core.net.toUri
 import com.anggrayudi.storage.extension.closeStreamQuietly
 import com.fasterxml.jackson.annotation.JsonProperty
@@ -9,6 +10,7 @@ import com.lagradost.cloudstream4.AppSettings
 import com.lagradost.quicknovel.BaseApplication.Companion.getKey
 import com.lagradost.quicknovel.BaseApplication.Companion.setKey
 import com.lagradost.quicknovel.BookDownloader2.openEpub
+import com.lagradost.quicknovel.BookDownloader2.openEpubExternally
 import com.lagradost.quicknovel.BookDownloader2Helper
 import com.lagradost.quicknovel.BookDownloader2Helper.IMPORT_SOURCE
 import com.lagradost.quicknovel.BookDownloader2Helper.IMPORT_SOURCE_PDF
@@ -317,27 +319,40 @@ object BookReader {
         }
 
     /**
-     * Hands the book with [bookId] off as one merged EPUB, regenerating it when the stored chapters
-     * changed since the last write, and lets the external-reader setting decide whether another app
-     * or the built-in EPUB view receives it. The stored chapter files are left untouched.
+     * Hands the book with [bookId] off as one merged EPUB, writing it first when the stored chapters
+     * changed since the last write, and always passes it to another app rather than to the built-in
+     * EPUB view. The stored chapter files are left untouched.
      *
      * The record the book was opened with is read back from history, so a caller holding only the id
-     * of the open book can hand it off without rebuilding a response.
+     * of the open book can hand it off without rebuilding a response. A book whose stored chapters
+     * do not form a run has nothing to merge, and reports that instead of an empty file.
      */
-    suspend fun exportEpub(bookId: Int, generating: () -> Unit = {}) {
+    suspend fun exportEpub(bookId: Int, generating: () -> Unit = {}) = withContext(Dispatchers.IO) {
+        val activity = activity ?: return@withContext
         val cached = getKey<ResultCached>(HISTORY_FOLDER, bookId.toString())
         if (cached == null) {
             showToast(R.string.error_loading_novel)
-            return
+            return@withContext
         }
-        readEpub(
-            response = ImmutableSearchResponse.from(cached),
-            allowCache = true,
-            generating = generating
-        )
+        try {
+            val uri = mergedEpubUri(
+                activity = activity,
+                response = ImmutableSearchResponse.from(cached),
+                allowCache = true,
+                generating = generating
+            )
+            openEpubExternally(activity = activity, uri = uri)
+        } catch (t: Throwable) {
+            logError(t)
+            /** The merge has nothing to write while the stored chapters do not form a run */
+            if (t is IllegalStateException) {
+                showToast(R.string.chapter_not_downloaded)
+            } else {
+                showToast(R.string.error_loading_novel)
+            }
+        }
     }
 
-    @OptIn(ExperimentalContracts::class)
     @Throws
     private suspend fun readEpub(
         activity: Activity,
@@ -345,6 +360,27 @@ object BookReader {
         allowCache: Boolean,
         generating: () -> Unit = {},
     ) {
+        val uri = mergedEpubUri(
+            activity = activity,
+            response = response,
+            allowCache = allowCache,
+            generating = generating
+        )
+        openEpub(activity, uri)
+    }
+
+    /**
+     * Writes the merged EPUB for [response] and returns its uri, reusing the file already written
+     * when the stored chapters have not changed since.
+     */
+    @OptIn(ExperimentalContracts::class)
+    @Throws
+    private suspend fun mergedEpubUri(
+        activity: Activity,
+        response: ImmutableSearchResponse,
+        allowCache: Boolean,
+        generating: () -> Unit = {},
+    ): Uri {
         contract {
             callsInPlace(generating, InvocationKind.AT_MOST_ONCE)
         }
@@ -360,13 +396,12 @@ object BookReader {
 
         if (!allowCache) {
             generating.invoke()
-            generateAndReadEpub(
+            return generateEpub(
                 activity = activity,
                 response = response,
                 options = options,
                 handle = handle
             )
-            return
         }
 
         val file = FileHelper.epub.openFile(activity, response.name, false)
@@ -393,24 +428,23 @@ object BookReader {
             || (internalEpub.exists() && internalEpub.length() != currentLength)
         ) {
             generating.invoke()
-            generateAndReadEpub(
+            return generateEpub(
                 activity = activity,
                 response = response,
                 options = options,
                 handle = handle
             )
-        } else {
-            openEpub(activity, uri)
         }
+        return uri
     }
 
     @Throws
-    private suspend fun generateAndReadEpub(
+    private suspend fun generateEpub(
         activity: Activity,
         response: ImmutableSearchResponse,
         options: GenerationOptions,
         handle: BookHandle,
-    ) = withContext(Dispatchers.IO) {
+    ): Uri = withContext(Dispatchers.IO) {
         val file = FileHelper.epub.createFile(activity, response.name)
             ?: throw ErrorLoadingException("Unable to create file")
         val writeStream = file.openOutputStream(append = false)
@@ -448,7 +482,7 @@ object BookReader {
                 chapters = ImmutableSearchResponse.epubSize(handle.id)
             )
         )
-        openEpub(activity = activity, uri = file.uri)
+        file.uri
     }
 
     private const val QN_ID = "QuickNovel-id"

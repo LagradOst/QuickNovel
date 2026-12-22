@@ -1378,6 +1378,11 @@ object BookDownloader2 {
             return
         }
 
+        openEpubExternally(activity = activity, uri = uri)
+    }
+
+    /** Hands [uri] to whichever app reads EPUBs, whatever the external-reader setting says. */
+    fun openEpubExternally(activity: Activity, uri: Uri) {
         val exportedUri = FileHelper.exportUri(activity, uri)
 
         val intent = Intent().apply {

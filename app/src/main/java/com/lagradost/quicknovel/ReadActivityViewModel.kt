@@ -88,6 +88,7 @@ import io.noties.markwon.image.AsyncDrawable
 import io.noties.markwon.image.AsyncDrawableSpan
 import io.noties.markwon.image.ImageSizeResolver
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -107,7 +108,6 @@ import java.io.File
 import java.io.InputStream
 import java.net.URLDecoder
 import java.security.MessageDigest
-import java.util.BitSet
 import java.util.Locale
 import java.util.concurrent.TimeoutException
 import kotlin.reflect.KClass
@@ -182,6 +182,9 @@ abstract class AbstractBook {
 
     /** Whether a chapter that is not on disk may be fetched from the provider. */
     open val canFetchRemote: Boolean get() = canReload
+
+    /** Whether [index] has text to show right now; without it the chapter is a placeholder. */
+    open fun hasChapterText(index: Int): Boolean = true
 
     abstract fun size(): Int
     abstract fun title(): String
@@ -261,6 +264,20 @@ class QuickBook(val data: QuickStreamData) : AbstractBook() {
 
     override val canFetchRemote: Boolean get() = !fromStoredFiles
 
+    override fun hasChapterText(index: Int): Boolean {
+        if (!fromStoredFiles) return true
+        val ctx = context ?: return false
+        return storedFiles(ctx).chapterFile(offset + index).exists()
+    }
+
+    private fun storedFiles(context: Context) = BookFileHandle(
+        apiName = data.meta.apiName,
+        author = data.meta.author,
+        name = data.meta.name,
+        fileDir = context.filesDir,
+        cacheDir = context.cacheDir
+    )
+
     override fun size(): Int {
         return data.data.size
     }
@@ -280,23 +297,14 @@ class QuickBook(val data: QuickStreamData) : AbstractBook() {
     override suspend fun getChapterData(index: Int, reload: Boolean): String {
         val ctx = context ?: throw ErrorLoadingException("Invalid context")
 
-        /**
-         * Somewhat dirty to include it here, but it should work fine
-         */
-        val files = BookFileHandle(
-            apiName = data.meta.apiName,
-            author = data.meta.author,
-            name = data.meta.name,
-            fileDir = ctx.filesDir,
-            cacheDir = ctx.cacheDir
-        )
+        val files = storedFiles(ctx)
         files.directoryFile().mkdirs()
         val chapterIndex = offset + index
         val file = files.chapterFile(chapterIndex)
         if (!file.exists()) {
             val chapter = data.data[index]
             if (chapter.url.isBlank()) {
-                throw ErrorLoadingException("Chapter is not stored")
+                return ctx.getString(R.string.chapter_not_downloaded)
             }
             val api = Apis.getApiFromNameOrNull(data.meta.apiName)
                 ?: throw ErrorLoadingException("No api")
@@ -761,20 +769,30 @@ class ReadActivityViewModel : ViewModel() {
             ?: emptySet()
     }
 
-    private fun refreshChapterRows() = ioSafe {
-        if (!::book.isInitialized) return@ioSafe
-        val local = if (book.canReload) localChapterIndices() else emptySet()
-        val rows = buildChapterRows(
-            titles = chaptersTitlesInternal.map { it.asStringNull(context) ?: "" },
-            chapterCount = book.size(),
-            offset = book.offset,
-            isAvailable = { index -> !book.canReload || index in local },
-            read = chapterStateStore.read(book.id),
-            bookmarked = chapterStateStore.bookmarked(book.id),
-            query = chapterQuery,
-            canFetch = book.canFetchRemote,
-        )
-        _chapterRows.postValue(rows)
+    private var chapterRowsJob: Job? = null
+
+    /** A refresh supersedes the one before it, so a slow older filter cannot post over a newer one. */
+    private fun refreshChapterRows() {
+        chapterRowsJob?.cancel()
+        chapterRowsJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                if (!::book.isInitialized) return@launch
+                val local = if (book.canReload) localChapterIndices() else emptySet()
+                val rows = buildChapterRows(
+                    titles = chaptersTitlesInternal.map { it.asStringNull(context) ?: "" },
+                    chapterCount = book.size(),
+                    offset = book.offset,
+                    isAvailable = { index -> !book.canReload || index in local },
+                    read = chapterStateStore.read(book.id),
+                    bookmarked = chapterStateStore.bookmarked(book.id),
+                    query = chapterQuery,
+                    canFetch = book.canFetchRemote,
+                )
+                if (isActive) _chapterRows.postValue(rows)
+            } catch (t: Throwable) {
+                logError(t)
+            }
+        }
     }
 
     private val chapterMutex = Mutex()
@@ -1854,6 +1872,7 @@ class ReadActivityViewModel : ViewModel() {
             lastScrollMs = System.currentTimeMillis()
             scrollSaveJob = setScrollKeys(scrollIndex)
         }
+        markChapterEntered(scrollIndex.index)
     }
 
     private fun setScrollKeys(scrollIndex: ScrollIndex) = viewModelScope.launch(Dispatchers.IO) {
@@ -1861,8 +1880,6 @@ class ReadActivityViewModel : ViewModel() {
         val id = book.id.toString()
         val title = book.title()
         val correctedPosition = book.offset + scrollIndex.index
-        val bits = (getKey<ByteArray>(EPUB_BITSET_POSITION, id)?.let { BitSet.valueOf(it) }
-            ?: BitSet()).apply { set(correctedPosition) }.toByteArray()
 
         // one editor + one apply for all keys: each separate edit copies the whole prefs map
         val editor = DataStore.editor(ctx)
@@ -1870,14 +1887,12 @@ class ReadActivityViewModel : ViewModel() {
         editor.setKey(EPUB_CURRENT_POSITION_SCROLL_CHAR, title, scrollIndex.char)
         editor.setKey(EPUB_CURRENT_POSITION, title, scrollIndex.index)
         editor.setKey(EPUB_CURRENT_VISUAL_POSITION, id, correctedPosition)
-        editor.setKey(EPUB_BITSET_POSITION, id, bits)
         editor.setKey(
             EPUB_CURRENT_POSITION_CHAPTER,
             title,
             book.getChapterTitle(scrollIndex.index).asString(ctx)
         )
         editor.apply()
-        refreshChapterRows()
     }
 
     fun scrollToDesired(scrollIndex: ScrollIndex) {
@@ -1885,9 +1900,35 @@ class ReadActivityViewModel : ViewModel() {
         updateReadArea(seekToDesired = true)
     }
 
+    private var lastMarkedChapter: Int? = null
+    private val chapterMarkMutex = Mutex()
+
+    /**
+     * A chapter counts as read when it is entered, and only then: saving a position or leaving the
+     * book never marks anything, so a chapter marked unread stays unread until it is opened again.
+     * A chapter without text is a placeholder and is never marked.
+     */
+    private fun markChapterEntered(index: Int, force: Boolean = false) {
+        if (!::book.isInitialized) return
+        if (!force && lastMarkedChapter == index) return
+        lastMarkedChapter = index
+        ioSafe {
+            chapterMarkMutex.withLock {
+                if (!book.hasChapterText(index)) return@withLock
+                val position = providerIndex(book.offset, index)
+                val bits = chapterStateStore.read(book.id)
+                if (bits.get(position)) return@withLock
+                bits.set(position)
+                chapterStateStore.setRead(book.id, bits)
+                refreshChapterRows()
+            }
+        }
+    }
+
     fun seekToChapter(index: Int) = ioSafe {
         // sanity check
         if (index < 0 || index >= book.size()) return@ioSafe
+        markChapterEntered(index, force = true)
 
         // we wont allow chapter switching and tts at the same time, stop it
         if (currentTTSStatus != TTSHelper.TTSStatus.IsStopped) {
