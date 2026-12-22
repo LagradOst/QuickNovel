@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import com.lagradost.quicknovel.network.CloudflareSettings
 import com.lagradost.quicknovel.ui.common.ChapterSortingMethodType
 import com.lagradost.quicknovel.ui.common.SortingMethodType
 import com.lagradost.quicknovel.util.Apis.Companion.apis
@@ -41,6 +42,34 @@ class AppSettings internal constructor(
     val history = HistoryPagePreferences(preferences)
     val downloads = DownloadPagePreferences(preferences)
     val main = MainPagePreferences(preferences)
+    val cloudflare = CloudflarePreferences(preferences)
+}
+
+class CloudflarePreferences(preferences: PreferenceStore) {
+    val enabled = preferences.getBoolean(
+        CloudflareSettings.KEY_ENABLED,
+        CloudflareSettings.DEFAULT_ENABLED,
+    )
+    val url = preferences.getString(
+        CloudflareSettings.KEY_URL,
+        CloudflareSettings.DEFAULT_URL,
+    )
+    val timeoutSeconds = preferences.getInt(
+        CloudflareSettings.KEY_TIMEOUT,
+        CloudflareSettings.DEFAULT_TIMEOUT_SECONDS,
+    )
+    val sessionName = preferences.getString(
+        CloudflareSettings.KEY_SESSION_NAME,
+        CloudflareSettings.DEFAULT_SESSION_NAME,
+    )
+    val sessionTtlMinutes = preferences.getInt(
+        CloudflareSettings.KEY_SESSION_TTL,
+        CloudflareSettings.DEFAULT_SESSION_TTL_MINUTES,
+    )
+    val responseFallback = preferences.getBoolean(
+        CloudflareSettings.KEY_RESPONSE_FALLBACK,
+        CloudflareSettings.DEFAULT_RESPONSE_FALLBACK,
+    )
 }
 
 class MainPagePreferences(preferences: PreferenceStore) {

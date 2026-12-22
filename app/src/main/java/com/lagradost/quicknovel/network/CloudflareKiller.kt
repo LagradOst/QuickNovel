@@ -2,39 +2,76 @@ package com.lagradost.quicknovel.network
 
 import android.util.Log
 import androidx.annotation.AnyThread
+import androidx.preference.PreferenceManager
 import com.lagradost.nicehttp.Requests.Companion.await
+import com.lagradost.quicknovel.BaseApplication
 import com.lagradost.quicknovel.MainActivity.Companion.app
 import com.lagradost.quicknovel.USER_AGENT
-import com.lagradost.quicknovel.network.utils.CookiesUtils.clearCookiesForHost
-import com.lagradost.quicknovel.network.utils.CookiesUtils.getAllCookiesForUrl
 import com.lagradost.quicknovel.network.utils.CookiesUtils.toCookieString
 import com.lagradost.quicknovel.network.utils.HostSession
 import com.lagradost.quicknovel.util.CommonHeaders
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import okhttp3.*
+import okhttp3.Headers
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Interceptor
+import okhttp3.Request
+import okhttp3.Response
 import org.jsoup.Jsoup
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * Interceptor designed to bypass Cloudflare and Turnstile protections.
- * It detects challenges and uses a hidden WebView to solve them and capture the resulting session (cookies + headers).
- */
+private fun defaultCloudflareSettings(): CloudflareSettings {
+    val context = BaseApplication.context ?: return CloudflareSettings()
+    return CloudflareSettings.from(PreferenceManager.getDefaultSharedPreferences(context))
+}
+
 @AnyThread
-class CloudflareKiller : Interceptor {
+class CloudflareKiller(
+    private val settingsProvider: () -> CloudflareSettings,
+    private val cookieStore: CloudflareCookieStore,
+) : Interceptor {
+    constructor() : this(
+        settingsProvider = ::defaultCloudflareSettings,
+        cookieStore = AndroidCloudflareCookieStore,
+    )
+
     companion object {
         const val TAG = "CloudflareKiller"
-        private val mutex = Mutex() // Ensures only one bypass runs at a time
+        private val mutex = Mutex()
+    }
+
+    private val flareSolverr by lazy {
+        CloudflareInterceptor(
+            settingsProvider = settingsProvider,
+            cookieStore = cookieStore,
+            baseClient = app.baseClient,
+        )
     }
 
     /** In-memory cache for cookies and headers associated with each host*/
     val savedSessions = ConcurrentHashMap<String, HostSession>()
 
     private fun getSession(host: String, url: String): HostSession {
+        val cookies = url.toHttpUrlOrNull()?.let { cookieStore.getCookies(it) } ?: emptyMap()
         return savedSessions[host] ?: HostSession(
-            getAllCookiesForUrl(url),
+            cookies,
             WebViewResolver.capturedHeaders[host] ?: emptyMap()
+        )
+    }
+
+    private val coordinator by lazy {
+        CloudflareBypassCoordinator(
+            settingsProvider = settingsProvider,
+            resolver = { request, response, settings, execute, fallback ->
+                flareSolverr.resolveWithFallback(
+                    originalRequest = request,
+                    originalResponse = response,
+                    settings = settings,
+                    execute = execute,
+                    fallback = fallback,
+                )
+            },
+            webViewGate = mutex,
         )
     }
 
@@ -45,45 +82,66 @@ class CloudflareKiller : Interceptor {
 
         val selectorToWait = request.header(CommonHeaders.cloudflareKillerWaitSelectorHeader)
         val scriptToWait = request.header(CommonHeaders.cloudflareKillerWaitScriptHeader)
-        
+
         val session = getSession(host, url)
-        var initialCookies = session.cookies
-        var initialHeaders = session.headers
+        var challengeResponse: Response? = null
 
         val cleanRequest = request.newBuilder()
             .removeHeader(CommonHeaders.cloudflareKillerWaitSelectorHeader)
             .removeHeader(CommonHeaders.cloudflareKillerWaitScriptHeader)
             .build()
 
-
         runCatching {
-            val response = proceed(cleanRequest, initialCookies, initialHeaders)
+            val response = proceed(cleanRequest, session.cookies, session.headers)
             if (!looksLikeCloudflareChallenge(response, selectorToWait)) return@runBlocking response
+            challengeResponse = response
             response.close()
         }
 
-        clearCookiesForHost(request.url)
+        cookieStore.clearCookiesForHost(request.url)
         savedSessions.remove(host)
 
-        // Bypass needed. Locked section to prevent multiple WebViews from opening
-        mutex.withLock {
-            val lockedSession = getSession(host, url)
-            initialCookies = lockedSession.cookies
-            initialHeaders = lockedSession.headers
+        coordinator.resolve(
+            request = cleanRequest,
+            response = challengeResponse,
+            execute = { retryRequest -> app.baseClient.newCall(retryRequest).execute() },
+            webViewFallback = { resolveWithWebView(cleanRequest, selectorToWait, scriptToWait) },
+            onBypassed = { cacheFlareSession(host, cleanRequest) },
+        )
+    }
 
-            if (!initialCookies.isEmpty()) {
-                runCatching {
-                    val response = proceed(cleanRequest, initialCookies, initialHeaders)
-                    if (!looksLikeCloudflareChallenge(response, selectorToWait)) return@runBlocking response
-                    response.close()
-                }
-                clearCookiesForHost(request.url)
-                savedSessions.remove(host)
+    private suspend fun resolveWithWebView(
+        request: Request,
+        selectorToWait: String?,
+        scriptToWait: String?,
+    ): Response {
+        val host = request.url.host
+        val session = getSession(host, request.url.toString())
+
+        if (session.cookies.isNotEmpty()) {
+            runCatching {
+                val response = proceed(request, session.cookies, session.headers)
+                if (!looksLikeCloudflareChallenge(response, selectorToWait)) return response
+                response.close()
             }
-
-            Log.d(TAG, "Resolving Cloudflare for $host...")
-            return@runBlocking bypassCloudflare(cleanRequest, selectorToWait, scriptToWait)
+            cookieStore.clearCookiesForHost(request.url)
+            savedSessions.remove(host)
         }
+
+        Log.d(TAG, "Resolving Cloudflare for $host...")
+        return bypassCloudflare(request, selectorToWait, scriptToWait)
+    }
+
+    private fun cacheFlareSession(host: String, request: Request) {
+        val cookies = cookieStore.getCookies(request.url)
+        val userAgent = flareSolverr.userAgentFor(host)
+        val headers = (WebViewResolver.capturedHeaders[host] ?: emptyMap())
+            .filterKeys { !it.equals("User-Agent", ignoreCase = true) }
+            .toMutableMap()
+        if (userAgent != null) {
+            headers["User-Agent"] = userAgent
+        }
+        savedSessions[host] = HostSession(cookies, headers)
     }
 
     private fun looksLikeCloudflareChallenge(response: Response, selectorToWait: String? = null): Boolean {
@@ -145,9 +203,15 @@ class CloudflareKiller : Interceptor {
                     builder.add(k, v)
                 }
             }
-        } else {
+        }
+        val providedHeaders = headersMap.keys.map { it.lowercase() }.toSet()
+        if ("user-agent" !in providedHeaders) {
             builder.add("User-Agent", USER_AGENT)
+        }
+        if ("origin" !in providedHeaders) {
             builder.add("Origin", "${request.url.scheme}://${request.url.host}")
+        }
+        if ("referer" !in providedHeaders) {
             builder.add("Referer", "${request.url.scheme}://${request.url.host}/")
         }
 
@@ -175,7 +239,6 @@ class CloudflareKiller : Interceptor {
         selectorToFinish: String? = null,
         scriptToFinish: String? = null
     ): Response {
-        val url = request.url.toString()
         val host = request.url.host
 
         Log.d(TAG, "Loading webview to solve cloudflare for ${request.url}")
@@ -185,13 +248,10 @@ class CloudflareKiller : Interceptor {
         ).getWellFormedRequest(
             request
         ) {
-            /**
-             * Returns true if the cf cookies were successfully fetched from the CookieManager
-             * */
-            getAllCookiesForUrl(request.url.toString()).containsKey("cf_clearance")
+            cookieStore.getCookies(request.url).containsKey("cf_clearance")
         }
 
-        val cookies = getAllCookiesForUrl(url)
+        val cookies = cookieStore.getCookies(request.url)
         val headers = WebViewResolver.capturedHeaders[host] ?: emptyMap()
         savedSessions[host] = HostSession(cookies, headers)
 

@@ -344,4 +344,16 @@
     <string name="apk_installer_package_installer">PackageInstaller</string>
     <string name="spoilers">Spoilers</string>
     <string name="max_concurrent_downloads">Max parallel downloads</string>
+
+    <string name="cloudflare_settings">Cloudflare</string>
+    <string name="cloudflare_enabled">FlareSolverr bypass</string>
+    <string name="cloudflare_enabled_desc">Solve Cloudflare challenges with FlareSolverr before falling back to WebView</string>
+    <string name="flare_solverr_url">FlareSolverr URL</string>
+    <string name="flare_solverr_timeout">Timeout (seconds)</string>
+    <string name="flare_solverr_timeout_desc">Maximum time for a FlareSolverr request (0-300 s)</string>
+    <string name="flare_solverr_session_name">Session name</string>
+    <string name="flare_solverr_session_ttl">Session TTL (minutes)</string>
+    <string name="flare_solverr_session_ttl_desc">Lifetime of the FlareSolverr browser session (0-120 min)</string>
+    <string name="flare_solverr_response_fallback">Response fallback</string>
+    <string name="flare_solverr_response_fallback_desc">Use the FlareSolverr response when it is available</string>
 </resources>
