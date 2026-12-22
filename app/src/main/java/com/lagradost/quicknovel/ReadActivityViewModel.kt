@@ -180,6 +180,9 @@ abstract class AbstractBook {
 
     abstract val canReload: Boolean
 
+    /** Whether a chapter that is not on disk may be fetched from the provider. */
+    open val canFetchRemote: Boolean get() = canReload
+
     abstract fun size(): Int
     abstract fun title(): String
     abstract fun getChapterTitle(index: Int): UiText
@@ -255,6 +258,8 @@ class QuickBook(val data: QuickStreamData) : AbstractBook() {
     }
 
     override val canReload = true
+
+    override val canFetchRemote: Boolean get() = !fromStoredFiles
 
     override fun size(): Int {
         return data.data.size
@@ -767,7 +772,7 @@ class ReadActivityViewModel : ViewModel() {
             read = chapterStateStore.read(book.id),
             bookmarked = chapterStateStore.bookmarked(book.id),
             query = chapterQuery,
-            canFetch = book.canReload,
+            canFetch = book.canFetchRemote,
         )
         _chapterRows.postValue(rows)
     }
