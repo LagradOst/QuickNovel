@@ -190,19 +190,13 @@ class CloudflareKiller : Interceptor {
         bodyBytes: ByteArray?,
         mediaType: MediaType?
     ): Response {
-        val oldCfClearance = getAllCookiesForUrl(request.url)["cf_clearance"]
         val resolvedRequest = WebViewResolver(
             selectorToFinish = selectorToFinish,
             scriptToFinish = scriptToFinish
         ).getWellFormedRequest(
             rebuildRequest(request, emptyMap(), emptyMap(), bodyBytes, mediaType)
         ) {
-            val currentCf = getAllCookiesForUrl(request.url)["cf_clearance"]
-            if (oldCfClearance.isNullOrBlank()) {
-                !currentCf.isNullOrBlank()
-            } else {
-                !currentCf.isNullOrBlank() && currentCf != oldCfClearance
-            }
+           getAllCookiesForUrl(request.url).contains("cf_clearance")
         }
 
         val host = request.url.host

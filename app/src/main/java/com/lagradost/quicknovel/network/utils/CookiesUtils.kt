@@ -65,27 +65,37 @@ object CookiesUtils {
     /** Removes cookies and pseudo-domain header cookie for a host */
     fun clearCookiesForHost(url: HttpUrl) {
         val manager = CookieManager.getInstance()
-        val uri = url.toString()
+        val scheme = url.scheme
         val host = url.host
         val rootDomain = url.topPrivateDomain() ?: host
 
+        val urlsToCheck = listOf(
+            url.toString(),
+            "$scheme://$host/",
+            "$scheme://$rootDomain/"
+        )
+
         val keys = mutableSetOf<String>()
-        val rawCookies = (manager.getCookie(uri) ?: "") + "; " + (manager.getCookie("${url.scheme}://$rootDomain") ?: "")
-
-        rawCookies.split(";").forEach {
-            val name = it.split("=").firstOrNull()?.trim()
-            if (!name.isNullOrBlank()) keys.add(name)
+        urlsToCheck.forEach { u ->
+            manager.getCookie(u)?.split(";")?.forEach { cookie ->
+                val name = cookie.substringBefore("=").trim()
+                if (name.isNotEmpty()) keys.add(name)
+            }
         }
 
+        val baseUrl = "$scheme://$host/"
         keys.forEach { name ->
-            val deleteSuffix = "=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/"
+            manager.setCookie(baseUrl, "$name=; Max-Age=0; Path=/")
+            manager.setCookie(baseUrl, "$name=; Max-Age=0; Path=/; Secure; Partitioned")
 
-            manager.setCookie(uri, "$name$deleteSuffix")
-            manager.setCookie(host, "$name$deleteSuffix")
-            manager.setCookie(rootDomain, "$name$deleteSuffix")
-            manager.setCookie(".$rootDomain", "$name$deleteSuffix")
+            manager.setCookie(baseUrl, "$name=; Max-Age=0; Path=/; Domain=$rootDomain")
+            manager.setCookie(baseUrl, "$name=; Max-Age=0; Path=/; Domain=$rootDomain; Secure; Partitioned")
+
+            manager.setCookie(baseUrl, "$name=; Max-Age=0; Path=/; Domain=.$rootDomain")
+            manager.setCookie(baseUrl, "$name=; Max-Age=0; Path=/; Domain=.$rootDomain; Secure; Partitioned")
         }
-        manager.setCookie("$HEADER_URL_NAME.$host/", "$HEADER_COOKIE_NAME=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/")
+        
+        manager.setCookie("$HEADER_URL_NAME.$host/", "$HEADER_COOKIE_NAME=; Max-Age=0; Path=/")
         manager.flush()
     }
 }

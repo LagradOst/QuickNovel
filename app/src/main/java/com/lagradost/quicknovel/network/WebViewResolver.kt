@@ -168,31 +168,12 @@ class WebViewResolver(
     ): Pair<Any?, List<Request>> {
         return mutex.withLock {
             val url = request.url.toString()
-            val httpUrl = request.url
             val ctx = context ?: throw RuntimeException("No base context in WebViewResolver")
             var fixedRequest: Request? = request
-            var cookieMonitorJob: Job? = null
             val deferredResponse = CompletableDeferred<Pair<Any?, List<Request>>>()
             val extraRequestList = mutableListOf<Request>()
 
             println("Initial web-view request: $url")
-
-            if (selectorToFinish == null && scriptToFinish == null) {
-                cookieMonitorJob = scope.launch(Dispatchers.IO) {
-                    while (deferredResponse.isActive) {
-                        delay(1.seconds)
-                        if (requestCallBack(requestCreator("GET", url))) {
-                            main {
-                                saveHeadersForUrl(httpUrl, capturedHeaders[httpUrl.host])
-                                if (deferredResponse.isActive) {
-                                    deferredResponse.complete(fixedRequest to extraRequestList)
-                                }
-                            }
-                            break
-                        }
-                    }
-                }
-            }
 
             main {
                 try {
@@ -284,6 +265,16 @@ class WebViewResolver(
                         override fun onPageFinished(view: WebView?, finishUrl: String?) {
                             super.onPageFinished(view, finishUrl)
                             if (finishUrl.isNullOrBlank() || (!finishUrl.startsWith("http://") && !finishUrl.startsWith("https://"))) return
+
+                            if (scriptToFinish == null && selectorToFinish == null) {
+                                if (requestCallBack(requestCreator("GET", finishUrl))) {
+                                    if (deferredResponse.isActive) {
+                                        saveHeadersForUrl(request.url, capturedHeaders[request.url.host])
+                                        deferredResponse.complete(fixedRequest to extraRequestList)
+                                    }
+                                }
+                            }
+
                             selectorToFinish?.let { sel ->
                                 val escaped = sel.replace("\\", "\\\\").replace("'", "\\'")
                                 view?.evaluateJavascript("""
@@ -319,9 +310,7 @@ class WebViewResolver(
                 deferredResponse.await()
             }
 
-            cookieMonitorJob?.cancel()
             scheduleIdleDestruction()
-
             result ?: (fixedRequest to extraRequestList)
         }
     }
