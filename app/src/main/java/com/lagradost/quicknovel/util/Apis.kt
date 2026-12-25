@@ -75,6 +75,7 @@ import com.lagradost.quicknovel.providers.SonicMTLProvider
 import com.lagradost.quicknovel.providers.SyosetuProvider
 import com.lagradost.quicknovel.providers.TuNovelaLigeraProvider
 import com.lagradost.quicknovel.providers.WattpadProvider
+import com.lagradost.quicknovel.providers.WeTriedTlsProvider
 import com.lagradost.quicknovel.providers.WtrLabProvider
 import com.lagradost.quicknovel.providers.WebNovelProvider
 import com.lagradost.quicknovel.providers.WuxiaBoxProvider
@@ -164,6 +165,7 @@ class Apis {
             SonicMTLProvider,
             TuNovelaLigeraProvider,
             WattpadProvider,
+            WeTriedTlsProvider,
             WtrLabProvider,
             WebNovelProvider,
             WuxiaBoxProvider,

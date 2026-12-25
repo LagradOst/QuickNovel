@@ -111,4 +111,5 @@
     <color name="colorTestFail">#ea596e</color>
     <color name="libread_header_color">#009688</color>
     <color name="hiraethtranslation_header_color">#000000</color>
+    <color name="wetriedtls_header_color">#000000</color>
 </resources>
