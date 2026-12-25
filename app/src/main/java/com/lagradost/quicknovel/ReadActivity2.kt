@@ -45,6 +45,7 @@ import com.jaredrummler.android.colorpicker.ColorPickerDialogListener
 import com.lagradost.quicknovel.CommonActivity.showToast
 import com.lagradost.quicknovel.DataStore.getKey
 import com.lagradost.quicknovel.TTSNotifications.TTS_NOTIFICATION_ID
+import com.lagradost.quicknovel.databinding.CharacterVoiceRowBinding
 import com.lagradost.quicknovel.databinding.ColorRoundCheckmarkBinding
 import com.lagradost.quicknovel.databinding.ReadBottomSettingsBinding
 import com.lagradost.quicknovel.databinding.ReadMainBinding
@@ -1543,6 +1544,59 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                         }
                     }
                 }
+            }
+
+            var pickCharacterVoice: (TTSHelper.VoiceRole) -> Unit = {}
+            fun markLabel(role: TTSHelper.VoiceRole) =
+                if (role == TTSHelper.VoiceRole.Blockquote) getString(R.string.tts_role_blockquote) else role.label
+
+            // a row for each mark with its own voice; no rows = character voices off
+            fun showCharacterVoices() {
+                val container = binding.readCharacterVoices
+                container.removeAllViews()
+                val used = TTSHelper.VoiceRole.entries.filter { it.voiceName() != null }
+                for (role in used) {
+                    val row = CharacterVoiceRowBinding.inflate(layoutInflater, container, true)
+                    row.characterVoice.text = getString(R.string.tts_role_format)
+                        .format(markLabel(role), role.voiceName())
+                    row.characterVoice.setOnClickListener { pickCharacterVoice(role) }
+                    row.characterVoiceRemove.setOnClickListener {
+                        viewModel.setRoleVoice(role, null, "")
+                        showCharacterVoices()
+                    }
+                }
+                binding.readAddCharacterVoice.isVisible = used.size < TTSHelper.VoiceRole.entries.size - 1
+            }
+
+            pickCharacterVoice = { role ->
+                ioSafe {
+                    val tts = viewModel.ttsSession?.requireTTS() ?: return@ioSafe
+                    // any accent of the narrator's language, so characters can sound different
+                    val language = tts.voice?.locale?.language
+                    val voices = tts.voices.filter { it.locale.language == language }.sortedBy { it.name }
+                    runOnUiThread {
+                        val current = role.voiceName()
+                        binding.root.context.showDialog(
+                            voices.map { if (it.isNetworkConnectionRequired) "${it.name} (☁)" else it.name },
+                            voices.indexOfFirst { it.name == current },
+                            markLabel(role), false, {}
+                        ) { index ->
+                            viewModel.setRoleVoice(role, voices[index], getString(R.string.tts_role_sample))
+                            showCharacterVoices()
+                        }
+                    }
+                }
+            }
+            showCharacterVoices()
+
+            binding.readAddCharacterVoice.setOnClickListener {
+                val free = TTSHelper.VoiceRole.entries.filter {
+                    it != TTSHelper.VoiceRole.Narrator && it.voiceName() == null
+                }
+                binding.root.context.showDialog(
+                    free.map { markLabel(it) }, -1,
+                    getString(R.string.tts_add_character_voice), false, {}
+                ) { index -> pickCharacterVoice(free[index]) }
             }
 
             binding.apply {
