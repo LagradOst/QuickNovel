@@ -7,9 +7,11 @@ import com.lagradost.quicknovel.util.Coroutines.main
 import com.lagradost.nicehttp.requestCreator
 import com.lagradost.quicknovel.BaseApplication.Companion.context
 import com.lagradost.quicknovel.MainActivity.Companion.app
+import com.lagradost.quicknovel.USER_AGENT
+import com.lagradost.quicknovel.network.utils.CookiesUtils.saveHeadersForUrl
+import com.lagradost.quicknovel.network.utils.CookiesUtils.getHeadersForUrl
 import com.lagradost.quicknovel.network.utils.CookiesUtils.getAllCookiesForUrl
 import com.lagradost.quicknovel.network.utils.CookiesUtils.toCookieString
-import com.lagradost.quicknovel.toUrl
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +22,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.Interceptor
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.Response
 import java.io.ByteArrayInputStream
@@ -40,7 +42,7 @@ class WebViewResolver(
     val useOkhttp: Boolean = false,
     val selectorToFinish: String? = null,
     val scriptToFinish: String? = null,
-) : Interceptor {
+){
 
     private val blockedTrackerHosts = setOf(
         "google-analytics.com",
@@ -107,62 +109,44 @@ class WebViewResolver(
             idleDestructionJob = scope.launch {
                 delay(3.minutes)
                 mutex.withLock {
-                    main {
-                        sharedWebView?.let { wv ->
-                            wv.stopLoading()
-                            wv.loadUrl("about:blank")
-                            wv.destroy()
-                            println("Destroyed shared WebView due to inactivity timeout")
-                        }
-                        sharedWebView = null
+                    sharedWebView?.let { wv ->
+                        wv.stopLoading()
+                        wv.loadUrl("about:blank")
+                        wv.destroy()
+                        println("Destroyed shared WebView due to inactivity timeout")
                     }
+                    sharedWebView = null
                 }
             }
         }
-    }
-
-    override fun intercept(chain: Interceptor.Chain): Response {
-        val request = chain.request()
-        return runBlocking {
-            val fixedRequest = getWellFormedRequest(request)
-            return@runBlocking chain.proceed(fixedRequest)
-        }
-    }
-
-    private fun buildWellFormedRequest(baseRequest: Request?, targetUrl: String): Request {
-        val cookies = getAllCookiesForUrl(targetUrl)
-        val host = targetUrl.toUrl()?.host ?: ""
-        val captured = capturedHeaders[host] ?: emptyMap()
-        val headerMap = mutableMapOf<String, String>()
-
-        baseRequest?.headers?.forEach { (k, v) ->
-            if (!k.equals("Cookie", ignoreCase = true)) {
-                headerMap[k] = v
-            }
-        }
-
-        captured.forEach { (k, v) ->
-            headerMap[k] = v
-        }
-
-        if (cookies.isNotEmpty()) {
-            headerMap["Cookie"] = cookies.toCookieString()
-        }
-
-        val reqUrl = baseRequest?.url?.toString() ?: targetUrl
-        val reqMethod = baseRequest?.method ?: "GET"
-
-        return requestCreator(reqMethod, reqUrl, headerMap)
     }
 
     suspend fun getWellFormedRequest(
         request: Request,
         requestCallBack: (Request) -> Boolean = { false }
     ): Request {
-        val url = request.url.toString()
-        val result = resolveUsingWebView(request, requestCallBack)
-        val baseReq = (result.first as? Request) ?: requestCreator(request.method, url, request.headers.toMap())
-        return buildWellFormedRequest(baseReq, url)
+        resolveUsingWebView(request, requestCallBack)
+
+        val cookies = getAllCookiesForUrl(request.url)
+        val headerMap = (capturedHeaders[request.url.host] ?: getHeadersForUrl(request.url)).toMutableMap()
+
+        request.headers.forEach { (k, v) ->
+            if(!v.contains(USER_AGENT, true))
+                headerMap[k] = v
+        }
+
+        return request.newBuilder()
+            .headers(okhttp3.Headers.Builder().apply {
+                headerMap.forEach { (k, v) ->
+                    if (!k.equals("Cookie", ignoreCase = true)) {
+                        add(k, v)
+                    }
+                }
+                if (cookies.isNotEmpty()) {
+                    add("Cookie", cookies.toCookieString())
+                }
+            }.build())
+            .build()
     }
 
     suspend fun getHtml(
@@ -170,13 +154,7 @@ class WebViewResolver(
         referer: String? = null,
         method: String = "GET",
         requestCallBack: (Request) -> Boolean = { false },
-    ): String? {
-        val result = resolveUsingWebView(
-            request = requestCreator(method, url, referer = referer),
-            requestCallBack = requestCallBack
-        )
-        return result.first as? String
-    }
+    ) = resolveUsingWebView(requestCreator(method, url, referer = referer),requestCallBack).first as? String
 
     /**
      * Resolves the Cloudflare challenge and optionally extracts content.
@@ -188,17 +166,14 @@ class WebViewResolver(
         request: Request,
         requestCallBack: (Request) -> Boolean = { false }
     ): Pair<Any?, List<Request>> {
-        val url = request.url.toString()
-        val headers = request.headers
-        println("Initial web-view request: $url")
-
         return mutex.withLock {
-            val deferredResponse = CompletableDeferred<Pair<Any?, List<Request>>>()
-
+            val url = request.url.toString()
             val ctx = context ?: throw RuntimeException("No base context in WebViewResolver")
-            val extraRequestList = mutableListOf<Request>()
             var fixedRequest: Request? = request
-            var stabilityJob: Job? = null
+            val deferredResponse = CompletableDeferred<Pair<Any?, List<Request>>>()
+            val extraRequestList = mutableListOf<Request>()
+
+            println("Initial web-view request: $url")
 
             main {
                 try {
@@ -211,11 +186,7 @@ class WebViewResolver(
                     class MyJavaScriptInterface {
                         @JavascriptInterface
                         fun onElementFound(html: String) {
-                            //println("---------------------------------")
-                            //println(html)
-                            //println("---------------------------------")
-
-                            CookieManager.getInstance().flush()
+                            saveHeadersForUrl(request.url, capturedHeaders[request.url.host])
                             if (deferredResponse.isActive) {
                                 deferredResponse.complete(html to extraRequestList)
                             }
@@ -230,9 +201,9 @@ class WebViewResolver(
                          */
                         override fun shouldInterceptRequest(
                             view: WebView,
-                            request: WebResourceRequest
+                            rq: WebResourceRequest
                         ): WebResourceResponse? = runBlocking {
-                            val webViewUrl = request.url.toString()
+                            val webViewUrl = rq.url.toString()
                             if (isBlockedTrackerUrl(webViewUrl)) {
                                 return@runBlocking WebResourceResponse(
                                     "text/plain",
@@ -242,12 +213,10 @@ class WebViewResolver(
                             }
 
                             println("Loading WebView URL: $webViewUrl")
-                            val req = request.toRequest()
-                            if (!webViewUrl.contains("/cdn-cgi/") && !webViewUrl.contains("cloudflare")) {
-                                capturedHeaders[runCatching { URI(webViewUrl).host }.getOrNull() ?: ""] = request.requestHeaders
-                            }
+                            val req = rq.toRequest()
 
-                            if (webViewUrl.equals(url, ignoreCase = true) || webViewUrl.trimEnd('/') == url.trimEnd('/')) {
+                            if (webViewUrl.trimEnd('/').equals(url.trimEnd('/'), true)) {
+                                capturedHeaders[webViewUrl.toHttpUrl().host] = rq.requestHeaders
                                 fixedRequest = req
                             }
 
@@ -272,18 +241,17 @@ class WebViewResolver(
                                 }
                             }
 
-                            val path = webViewUrl.toUrl()?.path ?: ""
-                            val extension = path.substringAfterLast('.', "").lowercase()
+                            val extension = (rq.url.path ?: "").substringAfterLast('.', "").lowercase()
 
                             // Optionally route WebView requests through OkHttp to sync cookies/state
                             return@runBlocking try {
                                 when {
                                     blacklistedExtensions.contains(extension) || webViewUrl.endsWith("/favicon.ico") || webViewUrl.startsWith("wss://") ->
                                         WebResourceResponse("image/png", null, null)
-                                    webViewUrl.contains("recaptcha") || webViewUrl.contains("/cdn-cgi/") -> super.shouldInterceptRequest(view, request)
-                                    useOkhttp && request.method == "GET" -> app.get(webViewUrl, headers = request.requestHeaders).okhttpResponse.toWebResourceResponse()
-                                    useOkhttp && request.method == "POST" -> app.post(webViewUrl, headers = request.requestHeaders).okhttpResponse.toWebResourceResponse()
-                                    else -> super.shouldInterceptRequest(view, request)
+                                    webViewUrl.contains("recaptcha") || webViewUrl.contains("/cdn-cgi/") -> super.shouldInterceptRequest(view, rq)
+                                    useOkhttp && rq.method == "GET" -> app.get(webViewUrl, headers = rq.requestHeaders).okhttpResponse.toWebResourceResponse()
+                                    useOkhttp && rq.method == "POST" -> app.post(webViewUrl, headers = rq.requestHeaders).okhttpResponse.toWebResourceResponse()
+                                    else -> super.shouldInterceptRequest(view, rq)
                                 }
                             } catch (e: Exception) {
                                 null
@@ -297,17 +265,16 @@ class WebViewResolver(
                         override fun onPageFinished(view: WebView?, finishUrl: String?) {
                             super.onPageFinished(view, finishUrl)
                             if (finishUrl.isNullOrBlank() || (!finishUrl.startsWith("http://") && !finishUrl.startsWith("https://"))) return
-                            if (requestCallBack(requestCreator("GET", finishUrl))) {
-                                if (scriptToFinish == null && selectorToFinish == null) {
-                                    stabilityJob?.cancel()
-                                    stabilityJob = scope.launch {
-                                        delay(5.seconds)
-                                        if (deferredResponse.isActive) {
-                                            deferredResponse.complete(fixedRequest to extraRequestList)
-                                        }
+
+                            if (scriptToFinish == null && selectorToFinish == null) {
+                                if (requestCallBack(requestCreator("GET", finishUrl))) {
+                                    if (deferredResponse.isActive) {
+                                        saveHeadersForUrl(request.url, capturedHeaders[request.url.host])
+                                        deferredResponse.complete(fixedRequest to extraRequestList)
                                     }
                                 }
                             }
+
                             selectorToFinish?.let { sel ->
                                 val escaped = sel.replace("\\", "\\\\").replace("'", "\\'")
                                 view?.evaluateJavascript("""
@@ -320,7 +287,7 @@ class WebViewResolver(
                                                 NativeAndroid.onElementFound(document.body.outerHTML);
                                             }
                                      }, 1000);
-                                     setTimeout(function() { clearInterval(window.checkClassInterval); }, 30000);
+                                     setTimeout(function() { clearInterval(window.checkClassInterval); }, 59000);
                                  })();
                             """.trimIndent(), null)
                             }
@@ -329,7 +296,7 @@ class WebViewResolver(
                             }
                         }
                     }
-                    webView.loadUrl(url, headers.toMap())
+                    webView.loadUrl(url, request.headers.toMap())
                 } catch (e: Exception) {
                     logError(e)
                     if (deferredResponse.isActive) {
@@ -343,9 +310,7 @@ class WebViewResolver(
                 deferredResponse.await()
             }
 
-            stabilityJob?.cancel()
             scheduleIdleDestruction()
-
             result ?: (fixedRequest to extraRequestList)
         }
     }
