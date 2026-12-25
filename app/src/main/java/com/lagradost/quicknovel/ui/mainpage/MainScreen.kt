@@ -159,7 +159,7 @@ fun MainPageScreen(state: MainPageState, action: (MainPageAction) -> Unit) {
             searchAction = searchAction,
         )
 
-        LaunchedEffect(shouldLoadMore.value) {
+        LaunchedEffect(shouldLoadMore.value, state.filter.loading) {
             if (shouldLoadMore.value && state.filter.error == null && !state.filter.loading) {
                 action(MainPageAction.Expand)
             }

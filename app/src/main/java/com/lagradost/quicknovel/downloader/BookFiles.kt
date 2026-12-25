@@ -273,74 +273,78 @@ object BookFiles {
     ): Boolean =
         withContext(Dispatchers.IO) {
             val tmpFile = handle.files.tmpFile(".tmp")
-
-            var totalWriteDuration = Duration.ZERO
-            tmpFile.outputStream().use { writeStream ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                var totalBytesWritten = 0L
-                var bytesWritten: Int
-                progress?.invoke(
-                    WriteProgress(
-                        totalBytesWritten = 0L,
-                        bytesWritten = 0L,
-                        totalWriteDuration = Duration.ZERO,
-                        writeDuration = Duration.ZERO
+            try {
+                var totalWriteDuration = Duration.ZERO
+                tmpFile.outputStream().use { writeStream ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var totalBytesWritten = 0L
+                    var bytesWritten: Int
+                    progress?.invoke(
+                        WriteProgress(
+                            totalBytesWritten = 0L,
+                            bytesWritten = 0L,
+                            totalWriteDuration = Duration.ZERO,
+                            writeDuration = Duration.ZERO
+                        )
                     )
-                )
-                while (true) {
-                    val startTime = monotonicNow()
-                    if ((readStream.read(buffer, 0, DEFAULT_BUFFER_SIZE)
-                            .also { bytesWritten = it }) < 0
-                    ) {
-                        break
-                    }
-                    writeStream.write(buffer, 0, bytesWritten)
+                    while (true) {
+                        val startTime = monotonicNow()
+                        if ((readStream.read(buffer, 0, DEFAULT_BUFFER_SIZE)
+                                .also { bytesWritten = it }) < 0
+                        ) {
+                            break
+                        }
+                        writeStream.write(buffer, 0, bytesWritten)
 
-                    if (progress != null) {
-                        val writeDuration = monotonicNow() - startTime
-                        totalWriteDuration += writeDuration
-                        totalBytesWritten += bytesWritten
-                        progress.invoke(
-                            WriteProgress(
-                                totalBytesWritten = totalBytesWritten,
-                                bytesWritten = bytesWritten.toLong(),
-                                totalWriteDuration = totalWriteDuration,
-                                writeDuration = writeDuration
+                        if (progress != null) {
+                            val writeDuration = monotonicNow() - startTime
+                            totalWriteDuration += writeDuration
+                            totalBytesWritten += bytesWritten
+                            progress.invoke(
+                                WriteProgress(
+                                    totalBytesWritten = totalBytesWritten,
+                                    bytesWritten = bytesWritten.toLong(),
+                                    totalWriteDuration = totalWriteDuration,
+                                    writeDuration = writeDuration
+                                )
                             )
+                        }
+
+                        // Pause will probably fuck up the read, but it is better than not responding to it
+                        if (waitForAction(handle = handle)) {
+                            return@withContext true
+                        }
+                    }
+                    writeStream.flush()
+                }
+
+                target.parentFile?.mkdirs()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    try {
+                        Files.move(
+                            tmpFile.toPath(),
+                            target.toPath(),
+                            StandardCopyOption.ATOMIC_MOVE,
+                            StandardCopyOption.REPLACE_EXISTING,
+                        )
+                    } catch (_: AtomicMoveNotSupportedException) {
+                        Files.move(
+                            tmpFile.toPath(),
+                            target.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING
                         )
                     }
-
-                    // Pause will probably fuck up the read, but it is better than not responding to it
-                    if (waitForAction(handle = handle)) {
-                        return@withContext true
+                } else {
+                    target.delete()
+                    if (!tmpFile.renameTo(target)) {
+                        throw IOException("Invalid destination")
                     }
                 }
-                writeStream.flush()
+                return@withContext false
+            } finally {
+                /** In case of manual cancel / we have to delete the file */
+                tmpFile.delete()
             }
-
-            target.parentFile?.mkdirs()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                try {
-                    Files.move(
-                        tmpFile.toPath(),
-                        target.toPath(),
-                        StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING,
-                    )
-                } catch (_: AtomicMoveNotSupportedException) {
-                    Files.move(
-                        tmpFile.toPath(),
-                        target.toPath(),
-                        StandardCopyOption.REPLACE_EXISTING
-                    )
-                }
-            } else {
-                target.delete()
-                if (!tmpFile.renameTo(target)) {
-                    throw IOException("Invalid destination")
-                }
-            }
-            return@withContext false
         }
 
 

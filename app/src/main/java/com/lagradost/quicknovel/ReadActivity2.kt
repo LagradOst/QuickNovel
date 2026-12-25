@@ -483,28 +483,28 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
         val lines = getAllLines()
         postLines(lines)
 
-        val top = lines.firstOrNull { it.index == line.index && it.endChar > line.startChar }
+        val top = lines.firstOrNull { it.index == line.chapterIndex && it.endChar > line.startCharIndex }
         val bottom =
-            lines.firstOrNull { it.index == line.index && it.startChar <= line.endChar && line.endChar <= it.endChar }
+            lines.firstOrNull { it.index == line.chapterIndex && it.startChar <= line.endCharIndex && line.endCharIndex <= it.endChar }
 
         if (top == null || bottom == null) {
             lockTop = null
             lockBottom = null
 
             // this should never happened as tts line must be valid
-            val innerIndex = viewModel.innerCharToIndex(line.index, line.startChar) ?: return
+            val innerIndex = viewModel.innerCharToIndex(line.chapterIndex, line.startCharIndex) ?: return
 
             // scroll to the top of that line, first search the adapter
             val adapterPosition =
-                cachedChapter.indexOfFirst { display -> display.index == line.index && display.innerIndex == innerIndex }
+                cachedChapter.indexOfFirst { display -> display.index == line.chapterIndex && display.innerIndex == innerIndex }
 
             // if we tts out of bounds somehow? we scroll to that and refresh everything
             if (adapterPosition == -1) {
                 viewModel.scrollToDesired(
                     ScrollIndex(
-                        index = line.index,
+                        index = line.chapterIndex,
                         innerIndex = innerIndex,
-                        line.startChar
+                        line.startCharIndex
                     )
                 )
                 return

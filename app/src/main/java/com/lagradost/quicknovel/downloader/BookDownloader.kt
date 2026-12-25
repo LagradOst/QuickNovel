@@ -654,6 +654,9 @@ object BookDownloader {
         status: BookStatus,
         bookPackage: BookDownloadPackage
     ) {
+        /** Always create the directory to prevent weird errors downstream */
+        status.handle.files.directoryFile().mkdirs()
+
         /**
          * Case for imported books, as we do not include the URI directly into the response
          * */

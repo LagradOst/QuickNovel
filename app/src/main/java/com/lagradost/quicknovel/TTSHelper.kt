@@ -16,22 +16,24 @@ import android.text.Spanned
 import android.text.style.StyleSpan
 import com.lagradost.quicknovel.BaseApplication.Companion.removeKey
 import com.lagradost.quicknovel.BaseApplication.Companion.setKey
-import com.lagradost.quicknovel.mvvm.debugAssert
 import com.lagradost.quicknovel.receivers.BecomingNoisyReceiver
 import com.lagradost.quicknovel.ui.UiText
 import com.lagradost.quicknovel.ui.txt
 import com.lagradost.quicknovel.util.UIHelper.requestAudioFocus
 import com.lagradost.quicknovel.util.UIHelper.unRequestAudioFocus
-import io.noties.markwon.Markwon
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jsoup.Jsoup
 import java.util.Locale
 import java.util.Stack
 import kotlin.math.roundToInt
-import kotlin.text.replace
+import kotlin.time.Duration.Companion.milliseconds
 
 
 class TTSSession(val context: Context, event: (TTSHelper.TTSActionType) -> Boolean) {
@@ -118,21 +120,22 @@ class TTSSession(val context: Context, event: (TTSHelper.TTSActionType) -> Boole
         next: TTSHelper.TTSLine?,
         action: () -> Boolean
     ): Int? {
-        val tts = requireTTS(action) ?: return null
+        val tts = requireTTS(action)
+            ?: return null
 
         val queue = TTSQueue
         val ret = if (queue?.first == line) {
             queue.second
         } else {
             TTSQueueId++
-            tts.speak(line.speakOutMsg, TextToSpeech.QUEUE_FLUSH, null, TTSQueueId.toString())
+            tts.speak(line.speakOutMessage, TextToSpeech.QUEUE_FLUSH, null, TTSQueueId.toString())
             TTSQueueId
         }
 
         if (next != null) {
             TTSQueueId++
             TTSQueue = next to TTSQueueId
-            tts.speak(next.speakOutMsg, TextToSpeech.QUEUE_ADD, null, TTSQueueId.toString())
+            tts.speak(next.speakOutMessage, TextToSpeech.QUEUE_ADD, null, TTSQueueId.toString())
         }
         return ret
     }
@@ -142,7 +145,7 @@ class TTSSession(val context: Context, event: (TTSHelper.TTSActionType) -> Boole
     suspend fun waitForOr(id: Int?, action: () -> Boolean, then: () -> Unit) {
         if (id == null) return
         while (id > TTSEndSpeakId) {
-            delay(50)
+            delay(50.milliseconds)
             if (action()) {
                 interruptTTS()
                 then()
@@ -153,7 +156,7 @@ class TTSSession(val context: Context, event: (TTSHelper.TTSActionType) -> Boole
 
     private val mutex: Mutex = Mutex() // no duplicate tts
 
-    suspend fun requireTTS(action: () -> Boolean = { false }): TextToSpeech? = with(mutex) {
+    suspend fun requireTTS(action: () -> Boolean = { false }): TextToSpeech? = mutex.withLock {
         coroutineScope {
             val currentTTS = tts
             if (currentTTS != null) {
@@ -162,11 +165,17 @@ class TTSSession(val context: Context, event: (TTSHelper.TTSActionType) -> Boole
 
             var waiting = true
             var success = false
+            val channel = Channel<Unit>(
+                capacity = 0,
+                onBufferOverflow = BufferOverflow.DROP_LATEST
+            )
+
             // Fucking retarded leak, we have to use applicationContext
             val pendingTTS = TextToSpeech(context.applicationContext) { status ->
                 success = status == TextToSpeech.SUCCESS
                 waiting = false
                 if (status == TextToSpeech.SUCCESS) {
+                    channel.trySend(Unit)
                     return@TextToSpeech
                 }
                 val errorMSG = when (status) {
@@ -182,6 +191,7 @@ class TTSSession(val context: Context, event: (TTSHelper.TTSActionType) -> Boole
                 }
 
                 CommonActivity.showToast("Initialization Failed! Error $errorMSG")
+                channel.trySend(Unit)
                 return@TextToSpeech
             }
 
@@ -189,9 +199,11 @@ class TTSSession(val context: Context, event: (TTSHelper.TTSActionType) -> Boole
                 if (action()) {
                     return@coroutineScope null
                 }
-                delay(100)
+                /** We do the channel here to speed up the fast path */
+                withTimeoutOrNull(100.milliseconds) {
+                    channel.receive()
+                }
             }
-
             if (!success) return@coroutineScope null
 
             val voiceName = BaseApplication.getKey<String>(EPUB_VOICE)
@@ -199,8 +211,13 @@ class TTSSession(val context: Context, event: (TTSHelper.TTSActionType) -> Boole
 
             val canSetLanguage = pendingTTS.setLanguage(
                 pendingTTS.availableLanguages.firstOrNull { it.displayName == langName }
-                ?: pendingTTS.availableLanguages.firstOrNull { it.language.equals(Locale.getDefault().language, ignoreCase = true) }
-                ?: Locale.US
+                    ?: pendingTTS.availableLanguages.firstOrNull {
+                        it.language.equals(
+                            Locale.getDefault().language,
+                            ignoreCase = true
+                        )
+                    }
+                    ?: Locale.US
             )
             pendingTTS.voice =
                 pendingTTS.voices.firstOrNull { it.name == voiceName }
@@ -411,10 +428,10 @@ data class ChapterOverscrollSpanned(
 
 object TTSHelper {
     data class TTSLine(
-        val speakOutMsg: String,
-        val startChar: Int,
-        val endChar: Int,
-        val index: Int,
+        val speakOutMessage: String,
+        val startCharIndex: Int,
+        val endCharIndex: Int,
+        val chapterIndex: Int,
     )
 
     enum class TTSStatus {
@@ -594,19 +611,6 @@ object TTSHelper {
             )
     }
 
-    fun render(html: String, markwon: Markwon): Spanned {
-        return markwon.render(
-            markwon.parse(
-                html
-                /*.replaceAfterIndex( // because markwon is fucked we have to replace newlines with breaklines and becausse I dont want 3 br on top I start after body
-                "\n",
-                "<br>",
-                startIndex = index + 7
-            )*/
-            )
-        )
-    }
-
     fun parseTextToSpans(
         render: Spanned,
         index: Int
@@ -614,65 +618,110 @@ object TTSHelper {
         return parseSpan(render, index)
     }
 
-    private fun isValidSpeakOutMsg(msg: String): Boolean = msg.any { it.isLetter() }
+    /**
+     * All rules applied can make the tts find sentences that are just gibberish / empty,
+     * this actually checks if there is some valid reason to read it
+     * */
+    private fun isValidSpeakOutMsg(msg: String): Boolean = msg.any(Char::isLetterOrDigit)
     private val replaceWithSpaceChars =
-        Regex("[-<>_^«»「」—–¿*~【】〈〉❬❭〈〉❰❱《》〚〛⟦⟧〘〙❲❳❴❵\\[\\]\u200C]")
+        Regex("[-<>_^«»「」—–¿*~【】〈〉❬❭〈〉❰❱《》〚〛⟦⟧〘〙❲❳❴❵\\[\\]\u200C]|\\.\\.\\.")
+
+    /**
+     * What characters are recognized as punctuation marks? To avoid
+     * */
     private val endAt = Regex("[.\n;?:!‽।॥]")
+
+    /**
+     * What characters should we start at (or in this case avoid)?
+     *
+     * Because there is a lot of formatting or whitespace characters that are
+     * very common in e.g. litRPG or other languages.
+     * */
     private val startAt =
-        Regex("[^-<>_^/\\\\|()«»「」—–¿*~【】〈〉❬❭〈〉❰❱《》〚〛⟦⟧〘〙❲❳❴❵\\[\\]\u200C .\n\"'’‘“”…,]")
-    private val prePassRegex = arrayOf(
+        Regex("[^\\s-<>_^/\\\\|()«»「」—–¿*~【】〈〉❬❭〈〉❰❱《》〚〛⟦⟧〘〙❲❳❴❵\\[\\]\u200C.\"'’‘“”…,]")
+
+    /**
+     * This is a pre-pass to specify how we should handle punctuation, as we want to
+     * avoid most common issues in e.g. English
+     * */
+    private val punctuationRules = arrayOf(
+        /** A.B.C */
         "\\.([A-z])".toRegex() to ",$1",
+        /** 123.123 | 23:41 | .50 cal */
         "([.:])([0-9])".toRegex() to ",$2",
-        "(^|[ \"“‘'])(Dr|Mr|Mrs)\\. ([A-Z])".toRegex() to "$1$2, $3"
+        /** Dr. X */
+        "(^|[\\s<(«「【〈❬〈❰《〚⟦〘❲❴\\[\u200C\"'’‘“”])(Dr|Mr|Mx|Mrs|Prof|Lt|Sgt|Cpl|Pvt|Adm|Ens|Sir|Jr|Sr|Esq|Ph\\.D)\\. ([A-Z])".toRegex() to "$1$2, $3"
     )
 
-    fun ttsParseText(text: String, tag: Int): ArrayList<TTSLine> {
-        var cleanText = text
-        for ((regex, replacement) in prePassRegex) {
-            cleanText = text.replace(regex, replacement)
+    fun splitParagraphToValidLines(paragraph: String, chapterIndex: Int): ArrayList<TTSLine> {
+        val paragraphForIndexing = punctuationRules.fold(paragraph) { acc, (regex, replacement) ->
+            acc.replace(regex, replacement)
         }
 
-        //println("SIZE: ${text.length}")
-
-        debugAssert({ cleanText.length != text.length }) {
-            "TTS requires same length"
+        /**
+         * paragraphForIndexing is ONLY used for indexing into the string,
+         * therefore the content of the string does not matter,
+         * only the positions.
+         * */
+        require(paragraphForIndexing.length == paragraph.length) {
+            "TTS requires same length for consistent paragraph separation"
         }
 
         val ttsLines = ArrayList<TTSLine>()
-        var index = 0
+        var startIndex = 0
         while (true) {
-            index = startAt.find(cleanText, index)?.range?.last ?: Int.MAX_VALUE
-            if (index >= text.length) {
+            startIndex =
+                startAt.find(paragraphForIndexing, startIndex)?.range?.last ?: Int.MAX_VALUE
+            if (startIndex >= paragraph.length) {
                 break
             }
-            var endIndex =
-                endAt.find(cleanText, index)?.range?.last?.plus(1)
-                /** +1 for inclusive as substring is [start, end) */
-                    ?: Int.MAX_VALUE
 
-            if (endIndex > text.length) {
-                endIndex = text.length
-            }
+            val endIndex =
+                (endAt.find(paragraphForIndexing, startIndex)?.range?.last
+                    /** +1 for inclusive as substring is [start, end) */
+                    ?.plus(1)
+                    ?: Int.MAX_VALUE)
+                    .coerceAtMost(paragraph.length)
 
             try {
-                // THIS PART IF FOR THE SPEAK PART, REMOVING STUFF THAT IS WACK
-                var msg = text.substring(index, endIndex)
-                val oldLength = msg.length
-                msg = msg.trimEnd()
-                val newLength = msg.length
+                var speakOutMessage = paragraph.substring(startIndex, endIndex)
+                val oldLength = speakOutMessage.length
+
+                /**
+                 * As find end may include a lot of space,
+                 * we trim it before displaying it.
+                 *
+                 * This has no effect on speech but on the UI,
+                 * as it should not highlight trailing space.
+                 * */
+                speakOutMessage = speakOutMessage.trimEnd()
+                val newLength = speakOutMessage.length
                 val trimLength = oldLength - newLength
 
-                msg = msg.replace(replaceWithSpaceChars, " ")
-                msg = msg.replace("...", " ")
-                if (isValidSpeakOutMsg(msg)) {
-                    ttsLines.add(TTSLine(msg, index, endIndex - trimLength, index = tag))
+                /**
+                 * We want to clean out the utterance of bad characters, as those are not relevant
+                 * to hear, as the TTS will just read it out letter for letter.
+                 *
+                 * Moreover, we do this after we trimmed as we still want to highlight them.
+                 * */
+                speakOutMessage = speakOutMessage.replace(replaceWithSpaceChars, " ")
+                if (isValidSpeakOutMsg(speakOutMessage)) {
+                    val startCharIndex = startIndex
+                    val endCharIndex = endIndex - trimLength
+                    require(startCharIndex <= endCharIndex)
+                    ttsLines.add(
+                        TTSLine(
+                            speakOutMessage = speakOutMessage,
+                            startCharIndex = startCharIndex,
+                            endCharIndex = endCharIndex,
+                            chapterIndex = chapterIndex
+                        )
+                    )
                 }
             } catch (_: Throwable) {
                 break
-            }
-            index = endIndex
-            if (text.getOrNull(index)?.isWhitespace() == true) {
-                index++
+            } finally {
+                startIndex = endIndex
             }
         }
 

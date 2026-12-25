@@ -40,7 +40,7 @@ import com.lagradost.quicknovel.CommonActivity.activity
 import com.lagradost.quicknovel.CommonActivity.showToast
 import com.lagradost.quicknovel.TTSHelper.parseTextToSpans
 import com.lagradost.quicknovel.TTSHelper.preParseHtml
-import com.lagradost.quicknovel.TTSHelper.ttsParseText
+import com.lagradost.quicknovel.TTSHelper.splitParagraphToValidLines
 import com.lagradost.quicknovel.downloader.BookDownloader.downloadChapter
 import com.lagradost.quicknovel.downloader.BookFileHandle
 import com.lagradost.quicknovel.downloader.BookFiles.resetApiLastRequestTime
@@ -104,6 +104,7 @@ import java.util.Locale
 import java.util.concurrent.TimeoutException
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty
+import kotlin.time.Duration.Companion.milliseconds
 
 const val DEF_FONT_SIZE: Int = 14
 const val DEF_HORIZONTAL_PAD: Int = 20
@@ -544,7 +545,7 @@ data class LiveChapterData(
 ) {
     // tts lines are lazy because not everyone uses tts
     val ttsLines by lazy {
-        ttsParseText(rendered.substring(0, rendered.length), index)
+        splitParagraphToValidLines(rendered.substring(0, rendered.length), index)
     }
 }
 
@@ -1504,7 +1505,7 @@ class ReadActivityViewModel : ViewModel() {
                         return@let
                     }
 
-                    val idx = lines.indexOfFirst { it.startChar >= startChar }
+                    val idx = lines.indexOfFirst { it.startCharIndex >= startChar }
                     if (idx != -1) {
                         ttsInnerIndex = idx
                     } else {
@@ -1595,12 +1596,12 @@ class ReadActivityViewModel : ViewModel() {
                         // as otherwise the scroll overrides it
                         // this is done to scroll to latest when we go back to the app
                         if (!isInApp) {
-                            innerCharToIndex(index, line.startChar)?.let {
+                            innerCharToIndex(index, line.startCharIndex)?.let {
                                 changeIndex(
                                     ScrollIndex(
                                         index,
                                         it,
-                                        line.startChar
+                                        line.startCharIndex
                                     ), alsoTitle = false
                                 )
                             }
@@ -1632,7 +1633,8 @@ class ReadActivityViewModel : ViewModel() {
                         var isPauseDuration = 0L
                         while (currentTTSStatus == TTSHelper.TTSStatus.IsPaused) {
                             isPauseDuration++
-                            delay(100)
+                            /** TODO use channel ect for the refactor */
+                            delay(100.milliseconds)
                         }
 
                         // do not count in tts sleep

@@ -698,17 +698,17 @@ class TextAdapter(
     fun updateTTSLine(binding: ViewBinding, span: TextSpan, line: TTSHelper.TTSLine?) {
         if (binding !is SingleTextBinding) return
         // if the line does not apply
-        if (line == null || line.index != span.index ||
-            (line.startChar < span.start && line.endChar < span.start)
-            || (line.startChar > span.end && line.endChar > span.end)
+        if (line == null || line.chapterIndex != span.index ||
+            (line.startCharIndex < span.start && line.endCharIndex < span.start)
+            || (line.startCharIndex > span.end && line.endCharIndex > span.end)
         ) {
             removeHighLightedText(binding.root)
             return
         }
 
         val length = binding.root.length()
-        val start = minOf(maxOf(line.startChar - span.start, 0), length)
-        val end = minOf(maxOf(line.endChar - span.start, 0), length)
+        val start = minOf(maxOf(line.startCharIndex - span.start, 0), length)
+        val end = minOf(maxOf(line.endCharIndex - span.start, 0), length)
 
         setHighLightedText(
             binding.root,
