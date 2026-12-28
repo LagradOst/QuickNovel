@@ -547,8 +547,13 @@ class RegularBook(val data: EpubBook) : AbstractBook() {
         if (startIdx != -1) {
                          //if they're fragments of the same chapter
             val endIdx = if(nextRes == startRes) startIdx
-                         //There are rare cases where a resource exists in the TOC but not in the spine
-                         else data.spine.getResourceIndex(nextRes).let { if (it != -1) it else data.spine.size() - 1 }
+                         else data.spine.getResourceIndex(nextRes).let { index ->
+                            //There are rare cases where a resource exists in the TOC but not in the spine
+                            val resolvedIndex = if (index != -1) index else data.spine.size() - 1
+                            //If the next chapter has a lower index, I set the range to extend to the last chapter and
+                            //rely on the loop's break statement to stop it if it detects that it has reached the next chapter.
+                            if (resolvedIndex < startIdx) data.spine.size() - 1 else resolvedIndex
+                         }
 
             //I add all the spine resources to the same chapter until I encounter the next chapter
             for (i in startIdx..endIdx) {
