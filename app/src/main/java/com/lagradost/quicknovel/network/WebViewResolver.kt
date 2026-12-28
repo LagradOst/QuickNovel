@@ -98,6 +98,13 @@ class WebViewResolver(
                     settings.databaseEnabled = true
                     settings.useWideViewPort = true
                     settings.loadWithOverviewMode = true
+                    layoutParams = android.view.ViewGroup.LayoutParams(1080, 1920)
+                    measure(
+                        android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY),
+                        android.view.View.MeasureSpec.makeMeasureSpec(1920, android.view.View.MeasureSpec.EXACTLY)
+                    )
+                    layout(0, 0, 1080, 1920)
+
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     sharedWebView = this
                 }
