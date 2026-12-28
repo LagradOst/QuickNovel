@@ -95,6 +95,8 @@ import me.ag2s.epublib.epub.EpubReader
 import me.ag2s.epublib.util.zip.AndroidZipFile
 import org.commonmark.node.Node
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
 import java.io.File
 import java.io.InputStream
 import java.net.URLDecoder
@@ -338,37 +340,60 @@ class QuickBook(val data: QuickStreamData) : AbstractBook() {
 class RegularBook(val data: EpubBook) : AbstractBook() {
     override val id: Int = BookReader.getId(data)
     override val offset: Int = BookReader.getOffset(data)
-
-    private val spineIndexMap: Map<me.ag2s.epublib.domain.Resource?, Int> =
-        data.spine.spineReferences.mapIndexed { index, ref -> ref.resource to index }.toMap()
-
-    private fun getSpineIndex(res: me.ag2s.epublib.domain.Resource?): Int = spineIndexMap[res] ?: -1
-
     private val allTocReferences: List<TOCReference> = run {
-        val flatTOC = mutableListOf<TOCReference>()
-        fun flatten(refs: List<TOCReference>) {
-            for (ref in refs) {
-                if (getSpineIndex(ref.resource) == -1) continue
+        /**
+        It iterates through the chapter list, adding each individual chapter and its child chapters separately.
+        This prevents chapters from becoming excessively large. For example:
 
+        Original:
+        Chapter 1
+        - Chapter 1.1 (fragments of the same Chapter 1)
+        - Chapter 1.2
+        Chapter 2
+        - Chapter 2.1
+
+
+        I transform it into:
+        Chapter 1
+        Chapter 1.1
+        Chapter 1.2
+        Chapter 2
+        Chapter 2.1
+
+        Instead of:
+        Chapter 1
+        Chapter 2
+
+        Because that could generate a massive HTML file, which would be problematic for both reading and translation.**/
+        fun flattenTOC(refs: List<TOCReference>): List<TOCReference> {
+            return refs.flatMap { ref ->
                 val children = ref.children
-                if (!children.isNullOrEmpty()) {
-                    val childResources = children.mapNotNull { it.resource }.toSet()
-                    if (ref.resource == null || !childResources.contains(ref.resource)) {
-                        flatTOC.add(ref)
-                    }
-                    flatten(children)
+                //If it has no children, we add the parent directly
+                if (children.isNullOrEmpty()) {
+                    if (ref.resource != null) listOf(ref) else emptyList()
                 } else {
-                    flatTOC.add(ref)
+                    //This is repeated recursively so that children of children also become individual chapters.
+                    buildList {
+                        if (ref.resource != null) {
+                            val hasExactMatchChild = children.any { child ->
+                                child.resource == ref.resource && child.fragmentId == ref.fragmentId
+                            }
+                            //Only add the parent if its content is different from that of its children
+                            if (!hasExactMatchChild) {
+                                add(ref)
+                            }
+                        }
+                        addAll(flattenTOC(children))
+                    }
                 }
             }
         }
-        flatten(data.tableOfContents.tocReferences)
 
-        val distinctTOC = flatTOC.distinctBy { getSpineIndex(it.resource) }
-            .sortedBy { getSpineIndex(it.resource) }
+        val rawTOC = flattenTOC(data.tableOfContents.tocReferences)
 
-        //this is to corrupted epubs
-        if (distinctTOC.size <= 1) {
+        //Corrupted or malformed EPUBs (typically those converted from PDF to EPUB) don't have a TOC,
+        // so we use the resource list (spine) as the chapter list
+        if (rawTOC.size <= 1) {
             data.spine.spineReferences
                 .filter { it.isLinear }
                 .mapIndexed { index, spineRef ->
@@ -377,26 +402,29 @@ class RegularBook(val data: EpubBook) : AbstractBook() {
                 }
         } else {
             val titleCounts = mutableMapOf<String, Int>()
+
+            val normalizedTOC = rawTOC.mapIndexed { index, ref ->
+                //Make each title unique to avoid problems
+                val rawTitle = ref.title ?: "Chapter ${index + 1}"
+                val count = (titleCounts[rawTitle] ?: 0) + 1
+                titleCounts[rawTitle] = count
+                if (count == 1) ref
+                else TOCReference(rawTitle + "\u200B".repeat(count), ref.resource, ref.fragmentId, ref.children)
+            }
+
             buildList {
-                val firstSpineIdx = getSpineIndex(distinctTOC.firstOrNull()?.resource)
+                val firstSpineIdx = data.spine.getResourceIndex(normalizedTOC.firstOrNull()?.resource)
                 // Some EPUBs, such as light novel EPUBs, have introductory images that aren't included in the TOC
                 if (firstSpineIdx > 0) {
                     data.spine.getResource(0)?.let { firstSpineRes ->
                         add(TOCReference(data.title ?: "Cover", firstSpineRes))
                     }
                 }
-                addAll(distinctTOC)
-            }.map { ref -> // Make each chapter title unique
-                val rawTitle = ref.title ?: "Chapter"
-                val count = (titleCounts[rawTitle] ?: 0) + 1
-                titleCounts[rawTitle] = count
-                if (count > 1) TOCReference(rawTitle + "\u200B".repeat(count), ref.resource, ref.fragmentId, ref.children)
-                else ref
-
+                addAll(normalizedTOC)
             }
         }
     }
-
+    private val allTocResourcesSet = allTocReferences.mapNotNull { it.resource }.toSet()
     override val canReload = false
 
     override fun author(): String? {
@@ -426,8 +454,8 @@ class RegularBook(val data: EpubBook) : AbstractBook() {
 
     override fun getLoadingStatus(index: Int): String? = null
 
-    private fun processResourceHtml(resource: org.jsoup.nodes.Document, basePath: String): String {
-        resource.select("img, image").forEach { img ->
+    private fun processResourceHtmlBody(body: Element, basePath: String): String {
+        body.select("img, image").forEach { img ->
             val attrName = if (img.tagName() == "image") "xlink:href" else "src"
             var src = img.attr(attrName)
             if (src.isNotEmpty() && !src.startsWith("http") && !src.startsWith("data:")) {
@@ -439,7 +467,7 @@ class RegularBook(val data: EpubBook) : AbstractBook() {
                 }
             }
             val targetImg = if (img.tagName() == "image") {
-                val newImg = resource.createElement("img")
+                val newImg = body.ownerDocument()?.createElement("img") ?: Element("img")
                 newImg.attr("src", src)
                 img.replaceWith(newImg)
                 newImg
@@ -450,52 +478,129 @@ class RegularBook(val data: EpubBook) : AbstractBook() {
             targetImg.before("<br/>")
             targetImg.after("<br/>")
         }
-        return resource.body().html()
+        return body.html()
+    }
+
+    private fun findElementByFragment(doc: Document, fragId: String?): Element? {
+        if (fragId.isNullOrBlank()) return null
+        val cleanFrag = fragId.removePrefix("#")
+        return doc.selectFirst("[id=\"$cleanFrag\"], [name=\"$cleanFrag\"]")
+    }
+
+    //Some EPUBs, like those from Project Gutenberg, have massive chapters divided into fragments.
+    //To avoid oversized chapters, we split them using this.
+    private fun sliceDocByFragment(doc: Document, startFrag: String?, endFrag: String?): Element {
+        val body = doc.body()
+        val startEl = if (!startFrag.isNullOrBlank()) findElementByFragment(doc, startFrag) else null
+        val endEl = if (!endFrag.isNullOrBlank()) findElementByFragment(doc, endFrag) else null
+        val endParents = endEl?.parents()
+
+        if (startEl == null) return body
+
+        val container = Element("div")
+        var curr: org.jsoup.nodes.Node? = startEl
+
+        //Insert all subsequent elements at the beginning of the fragment until you encounter the next fragment
+        while (curr != null && curr != endEl) {
+            container.appendChild(curr.clone())
+
+            var next = curr.nextSibling()
+
+            /**
+                If the structure looks like this:
+
+                <div id="id1"> fragment 1 text </div>
+                <div>
+                    <div> other text </div>
+                    <div id="id2"> fragment 2 text </div>
+                </div>
+
+                where fragment 1 text is inside the same parent as fragment 2, I traverse the children until
+                I find an element that doesn't contain fragment 2, then retrieve its text again.
+             */
+            if (endParents != null) {
+                while (next != null && next != endEl && next is Element && endParents.contains(next)) {
+                    next = next.firstChild() ?: break
+                }
+            }
+
+            //If it has no more siblings, I move up through its parent hierarchy until I find an element with another sibling
+            //This prevents previous elements from being included, avoiding content from previous fragments
+            if (next == null) {
+                var p = curr.parent()
+                while (p != null && p != body && p.nextSibling() == null) {
+                    p = p.parent()
+                }
+                next = p?.nextSibling()
+            }
+            curr = next
+        }
+
+        return container
     }
 
     override suspend fun getChapterData(index: Int, reload: Boolean): String {
-        val start = allTocReferences[index].resource
-        val startIdx = data.spine.getResourceIndex(start)
+        //Current chapter
+        val currentTocRef = allTocReferences.getOrNull(index) ?: return ""
+        val startRes = currentTocRef.resource ?: return ""
+        val startFrag = currentTocRef.fragmentId
 
-        val end = allTocReferences.getOrNull(index + 1)?.resource
-        val endIdx = data.spine.getResourceIndex(end)
+        //Next chapter
+        val nextTocRef = allTocReferences.getOrNull(index + 1)
+        val nextRes = nextTocRef?.resource
+        val nextFrag = nextTocRef?.fragmentId
+
         val builder = StringBuilder()
 
-        val indices = if (endIdx != -1 && endIdx > startIdx) { //Normal epubs
-            startIdx until endIdx
-        } else if (startIdx != -1) { //when TOC order is different from Spine
-            startIdx until (startIdx + 1)
-        } else {
-            IntRange.EMPTY
-        }
+        //Since the spine is the single source of truth for the order in which content is displayed,
+        //I get the chapter's index and append all subsequent resources that aren't fragments or chapters
+        val startIdx = data.spine.getResourceIndex(startRes)
+        if (startIdx != -1) {
+                         //if they're fragments of the same chapter
+            val endIdx = if(nextRes == startRes) startIdx
+                         else data.spine.getResourceIndex(nextRes).let { index ->
+                            //There are rare cases where a resource exists in the TOC but not in the spine
+                            val resolvedIndex = if (index != -1) index else data.spine.size() - 1
+                            //If the next chapter has a lower index, I set the range to extend to the last chapter and
+                            //rely on the loop's break statement to stop it if it detects that it has reached the next chapter.
+                            if (resolvedIndex < startIdx) data.spine.size() - 1 else resolvedIndex
+                         }
 
-        for (i in indices) {
-            try {
-                val ref = data.spine.spineReferences[i]
+            //I add all the spine resources to the same chapter until I encounter the next chapter
+            for (i in startIdx..endIdx) {
+                val ref = data.spine.spineReferences.getOrNull(i) ?: continue
 
-                // I have no idea, but nonlinear = stop?
+                //Non-linear elements could be author notes or things like that, so they don't matter
                 if (!ref.isLinear && i != startIdx) continue
 
-                val html = ref.resource.reader.readText()
+                val res = ref.resource ?: continue
+                val html = res.reader.readText()
                 val doc = Jsoup.parse(html)
-                val basePath = ref.resource.href.substringBeforeLast("/", "")
-                builder.append(processResourceHtml(doc, basePath))
-            } catch (t: Throwable) {
-                logError(t)
+                val basePath = res.href.substringBeforeLast("/", "")
+
+                //If this resource is the current chapter rather than a subsequent resource, I use the fragment's ID
+                val effectiveStartFrag = if (res == startRes) startFrag else null
+                val effectiveEndFrag = if (res == startRes && nextRes == startRes) nextFrag else null
+
+                //There are cases where the TOC has a different order than the spine, so their indices in the spine can differ significantly.
+                //Let's assume all sub-resources are correctly ordered alongside their chapter.
+                //We stop when we detect a different chapter, avoiding including it and its sub-resources.
+                if (i != startIdx && allTocResourcesSet.contains(res) && res != startRes) break
+
+                val slicedBody = sliceDocByFragment(doc, effectiveStartFrag, effectiveEndFrag)
+                builder.append(processResourceHtmlBody(slicedBody, basePath))
             }
+        }
+        //This happens when the resource exists in the TOC but not in the spine
+        if (builder.isEmpty()) {
+            val html = startRes.reader.readText()
+            val doc = Jsoup.parse(html)
+            val basePath = startRes.href.substringBeforeLast("/", "")
+            val effectiveEndFrag = if (nextRes == startRes) nextFrag else null
+            val slicedBody = sliceDocByFragment(doc, startFrag, effectiveEndFrag)
+            builder.append(processResourceHtmlBody(slicedBody, basePath))
         }
 
-        //For corrupted EPUBs where the TOC contains orphaned resources.
-        if (builder.isEmpty() && start != null) {
-            try {
-                val html = start.reader.readText()
-                val doc = Jsoup.parse(html)
-                val basePath = start.href.substringBeforeLast("/", "")
-                builder.append(processResourceHtml(doc, basePath))
-            } catch (t: Throwable) {
-                logError(t)
-            }
-        }
         return builder.toString()
     }
 
