@@ -159,7 +159,7 @@ object TuNovelaLigeraProvider : MainAPI() {
         for (page in 2..lastPageNumber) {
             val pageDoc = app.get("$cleanUrl=$page", cacheTime = 1, cacheUnit = TimeUnit.DAYS).document
             parseDoc(pageDoc)
-            delay(1.seconds)
+            delay(3.seconds)//avoid cloudflare
         }
 
         if (chapters.isEmpty()) {
