@@ -492,18 +492,10 @@ class RegularBook(val data: EpubBook) : AbstractBook() {
         val body = doc.body()
         val startEl = if (!startFrag.isNullOrBlank()) findElementByFragment(doc, startFrag) else null
         val endEl = if (!endFrag.isNullOrBlank()) findElementByFragment(doc, endFrag) else null
+        val endParents = endEl?.parents()
 
-        //The body itself could have an ID, and since I'm using .body, it might not find it
-        if (!startFrag.isNullOrBlank() && startEl == null) {
-            return body
-        }
-        //It shouldn't happen, but just to be safe
-        if (startEl == null) {
-            return body
-        }
+        if (startEl == null) return body
 
-        //The EPUB ecosystem is huge, so to safely split fragments, I follow a strategy of ignoring parent/child/sibling
-        //relationships and simply collecting every element I come across until I encounter the next fragment
         val container = Element("div")
         var curr: org.jsoup.nodes.Node? = startEl
 
@@ -512,6 +504,24 @@ class RegularBook(val data: EpubBook) : AbstractBook() {
             container.appendChild(curr.clone())
 
             var next = curr.nextSibling()
+
+            /**
+                If the structure looks like this:
+
+                <div id="id1"> fragment 1 text </div>
+                <div>
+                    <div> other text </div>
+                    <div id="id2"> fragment 2 text </div>
+                </div>
+
+                where fragment 1 text is inside the same parent as fragment 2, I traverse the children until
+                I find an element that doesn't contain fragment 2, then retrieve its text again.
+             */
+            if (endParents != null) {
+                while (next != null && next != endEl && next is Element && endParents.contains(next)) {
+                    next = next.firstChild() ?: break
+                }
+            }
 
             //If it has no more siblings, I move up through its parent hierarchy until I find an element with another sibling
             //This prevents previous elements from being included, avoiding content from previous fragments
