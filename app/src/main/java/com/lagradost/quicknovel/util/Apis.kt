@@ -133,7 +133,7 @@ class Apis {
             //PlanetaEpubProvider(), //not working
             QuanbenProvider,
             //RanobesProvider,
-            //RanovelProvider,
+            RanovelProvider,
             RanobeHubProvider,
             //ReadAnyBookProvider(), // Books locked behind login
             ReadfromnetProvider,
