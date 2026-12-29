@@ -22,6 +22,7 @@ data class ResultCached(
     val tags : List<String>?,
     val rating : Int?,
     val totalChapters : Int,
+    val lastTotalChapters : Int? = null,
     val cachedTime : Long, // milliseconds
     val synopsis : String? = null,
     val posterHeaders : Map<String,String>? = null,
@@ -39,8 +40,4 @@ data class ResultCached(
     override fun hashCode(): Int {
         return id
     }
-    val currentTotalChapters:Int get() = (
-            getKey(RESULT_BOOKMARK, this.id.toString()) as? ResultCached
-            )?.totalChapters ?: totalChapters
-    val lastChapterRead:Int get() = getKey<Int>(EPUB_CURRENT_POSITION, this.name)?.let{it+1}?:0
 }

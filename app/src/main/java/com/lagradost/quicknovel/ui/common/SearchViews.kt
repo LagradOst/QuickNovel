@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.lagradost.cloudstream4.compose.RoundedShape
 import com.lagradost.cloudstream4.compose.circle
@@ -339,23 +340,11 @@ fun SearchResponseRow(
                 .weight(0.01f)
         )
 
-        if (response.downloadState != null && response.epubSize != null) {
-            val afterOffset = response.downloadState.totalDownloadedAfterOffset
-            val added = afterOffset - response.epubSize
-            if (added > 0) {
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 5.dp)
-                        .circle()
-                        .background(MaterialTheme.colorScheme.primary)
-                        .padding(vertical = 3.dp, horizontal = 13.dp)
-                ) {
-                    Text(
-                        text = "+$added",
-                        color = MaterialTheme.colorScheme.background
-                    )
-                }
-            }
+        if (response.hasNewChapters) {
+            NewChaptersChip(
+                number = response.newChaptersCount,
+                isGrid = true
+            )
         }
 
         if (response.downloadState != null) {
@@ -393,6 +382,29 @@ fun SearchResponseRow(
         }
 
         Spacer(Modifier.width(10.dp))
+    }
+}
+@Composable
+fun NewChaptersChip(
+    number: Int,
+    isGrid: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .run { if (isGrid) rounded() else circle() }
+            .background(MaterialTheme.colorScheme.primary)
+            .run {
+                if (isGrid) padding(4.dp)
+                else padding(vertical = 3.dp, horizontal = 13.dp)
+            }
+    ) {
+        Text(
+            text = "+$number",
+            color = MaterialTheme.colorScheme.background,
+            fontSize = if (isGrid) 12.sp else 14.sp,
+            lineHeight = if (isGrid) 12.sp else 15.sp,
+        )
     }
 }
 
@@ -581,23 +593,11 @@ fun SearchResponseItem(
                         }
                     }
 
-                    if (response.downloadState != null && response.epubSize != null) {
-                        val afterOffset = response.downloadState.totalDownloadedAfterOffset
-                        val added = afterOffset - response.epubSize
-                        if (added > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .rounded()
-                                    .background(MaterialTheme.colorScheme.primary)
-                                    .padding(4.dp)
-                            ) {
-                                Text(
-                                    text = "+$added",
-                                    color = MaterialTheme.colorScheme.background,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                        }
+                    if (response.hasNewChapters) {
+                        NewChaptersChip(
+                            number = response.newChaptersCount,
+                            isGrid = true
+                        )
                     }
                 }
             }

@@ -246,6 +246,7 @@ data class ImmutableSearchResponse(
     val randomUuid: Uuid = Uuid.random(),
     /** The total chapter count, use chapters instead to also work on downloaded items */
     private val visualTotalChapters: Int? = null,
+    val lastTotalChapters: Int? = null,
     /** The current download state, only present on "downloaded" items */
     val downloadState: ImmutableDownloadState? = null,
     /** The "synopsis" or "plot" of the item, absent for regular search results */
@@ -279,6 +280,16 @@ data class ImmutableSearchResponse(
 ) {
     val chapters: Int? get() = loadData?.chapters?.size ?: visualTotalChapters
     val isImported: Boolean get() = (apiName == IMPORT_SOURCE || apiName == IMPORT_SOURCE_PDF)
+    val hasNewChapters: Boolean get() = if (downloadState != null && epubSize != null) {
+            downloadState.totalDownloadedAfterOffset - epubSize > 0
+    } else {
+        lastTotalChapters != null && visualTotalChapters != null && lastTotalChapters < visualTotalChapters
+    }
+    val newChaptersCount: Int get() = if (downloadState != null && epubSize != null) {
+        (downloadState.totalDownloadedAfterOffset - epubSize).coerceAtLeast(0)
+    } else {
+        ((visualTotalChapters ?: 0) - (lastTotalChapters ?: visualTotalChapters ?: 0)).coerceAtLeast(0)
+    }
 
     /**
      * The current offline download percentage with the offset,
@@ -366,6 +377,7 @@ data class ImmutableSearchResponse(
             tags = tags,
             rating = rating,
             totalChapters = chapters ?: 1,
+            lastTotalChapters = lastTotalChapters ?: chapters,
             cachedTime = System.currentTimeMillis(),
             synopsis = synopsis,
             posterHeaders = posterHeaders,
@@ -574,6 +586,7 @@ data class ImmutableSearchResponse(
                 id = cache.id,
                 timeOfCached = cache.cachedTime,
                 visualTotalChapters = cache.totalChapters,
+                lastTotalChapters = cache.lastTotalChapters ?: cache.totalChapters,
                 author = cache.author,
                 synopsis = cache.synopsis,
                 timeOfPageOpened = timeOfPageOpened(cache.id),
