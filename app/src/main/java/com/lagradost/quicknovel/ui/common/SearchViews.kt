@@ -343,7 +343,7 @@ fun SearchResponseRow(
         if (response.hasNewChapters) {
             NewChaptersChip(
                 number = response.newChaptersCount,
-                isGrid = true
+                isGrid = false
             )
         }
 
