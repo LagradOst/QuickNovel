@@ -18,6 +18,7 @@ import com.lagradost.quicknovel.providers.BdBooksPovider
 import com.lagradost.quicknovel.providers.BrightNovelProvider
 import com.lagradost.quicknovel.providers.CentralNovelProvider
 import com.lagradost.quicknovel.providers.ChikariProvider
+import com.lagradost.quicknovel.providers.DeadlyTranslationsProvider
 import com.lagradost.quicknovel.providers.DevilNovelsProvider
 import com.lagradost.quicknovel.providers.ChrysanthemumGardenProvider
 import com.lagradost.quicknovel.providers.FanMtlnProvider
@@ -99,6 +100,7 @@ class Apis {
             //ChrysanthemumGardenProvider, //is dead
             ChikariProvider,
             //ComrademaoProvider(), // domain sold/down?
+            DeadlyTranslationsProvider,
             DevilNovelsProvider,
             //EfremnetProvider(), // domain is expired
             //EngNovelProvider(),

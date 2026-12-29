@@ -15,6 +15,7 @@ Adfree FOSS Android app for downloading novels. It also functions as an Epub rea
 - https://bestlightnovel.com
 - https://chrysanthemumgarden.com
 - https://www.fanmtl.com
+- https://deadlytranslations.lol
 - https://fenrirealm.com
 - https://free.kolnovel.com
 - https://freewebnovel.com
