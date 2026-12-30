@@ -60,7 +60,7 @@ class WebViewResolver(
         "jpg", "png", "webp", "mpg", "mpeg", "jpeg", "webm",
         "mp4", "mp3", "gifv", "flv", "asf", "mov", "mng",
         "mkv", "ogg", "avi", "wav", "woff2", "woff", "ttf",
-        "css", "vtt", "srt", "ts", "gif"
+        "vtt", "srt", "ts", "gif"
     )
 
     /** Utility to check if a URL belongs to a blocked tracker host. */
@@ -185,6 +185,34 @@ class WebViewResolver(
             main {
                 try {
                     val webView = getOrCreateWebView(ctx)
+                    (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+
+                    val alertDialog = androidx.appcompat.app.AlertDialog.Builder(ctx)
+                        .setTitle("WebView Resolver")
+                        .setView(webView)
+                        .setCancelable(true)
+                        .setOnCancelListener {
+                            if (deferredResponse.isActive) {
+                                deferredResponse.complete(fixedRequest to extraRequestList)
+                            }
+                        }
+                        .create()
+
+                    try {
+                        alertDialog.show()
+                    } catch (e: Exception) {
+                        logError(e)
+                    }
+
+                    deferredResponse.invokeOnCompletion {
+                        main {
+                            try {
+                                alertDialog.dismiss()
+                            } catch (e: Exception) {
+                                logError(e)
+                            }
+                        }
+                    }
 
                     if (userAgent != null) {
                         webView.settings.userAgentString = userAgent

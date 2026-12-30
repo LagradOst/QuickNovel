@@ -196,7 +196,7 @@ object SkyNovelsProvider : MainAPI() {
             val volRes = app.get("$apiBase/novels/$id/chapters/search?page=1&limit=100&order=asc&volume=${v.id}", cacheTime = 1, cacheUnit = TimeUnit.DAYS).parsed<ChapterListRes>()
             volRes.items.forEach { ch->
                 chapters.add(
-                    newChapterData(ch.title ?: "", "$mainUrl/novelas/$id/$slug/${ch.id}/${ch.slug}"){
+                    newChapterData(ch.title ?: "", "$mainUrl/novelas/$id/$slug/${ch.id}/"){
                         dateOfRelease = ch.date
                     }
                 )
@@ -212,7 +212,7 @@ object SkyNovelsProvider : MainAPI() {
                     chapters.add(
                         newChapterData(
                             "Capitulo $i",
-                            "$mainUrl/novelas/$id/$slug/${lastChapter.id + currentId}/${novel.acronym}-$i"
+                            "$mainUrl/novelas/$id/$slug/${lastChapter.id + currentId}"
                         )
                     )
                     currentId++
