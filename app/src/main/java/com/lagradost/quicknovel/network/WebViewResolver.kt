@@ -60,7 +60,7 @@ class WebViewResolver(
         "jpg", "png", "webp", "mpg", "mpeg", "jpeg", "webm",
         "mp4", "mp3", "gifv", "flv", "asf", "mov", "mng",
         "mkv", "ogg", "avi", "wav", "woff2", "woff", "ttf",
-        "css", "vtt", "srt", "ts", "gif"
+        "vtt", "srt", "ts", "gif"
     )
 
     /** Utility to check if a URL belongs to a blocked tracker host. */
