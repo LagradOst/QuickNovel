@@ -77,21 +77,26 @@ object BookState {
                 logError(error)
             }.onSuccess { newResponse ->
                 val cached = getKey<ResultCached>(RESULT_BOOKMARK, response.id.toString()) ?: return
-                val newCache = newResponse.toResultCached(response.id).copy(cachedTime = cached.cachedTime)
-                setKey(
-                    RESULT_BOOKMARK,
-                    response.id.toString(),
-                    newCache
-                )
-                bookmarkChanged(cached.id)
 
-                // Also migrate if possible
+                val newCache = newResponse.toResultCached(response.id)
+                    .copy(cachedTime = cached.cachedTime,
+                        lastTotalChapters = response.lastTotalChapters
+                    )
+
+                // migrate if possible
                 if (response.id != newResponse.id) {
                     BookDownloader.migrateNonDownloadedInformation(
                         context = context,
                         from = response,
-                        to = newResponse
+                        to = newResponse.copy(lastTotalChapters = newCache.lastTotalChapters)
                     )
+                } else if(cached.totalChapters != newCache.totalChapters){
+                    setKey(
+                        RESULT_BOOKMARK,
+                        response.id.toString(),
+                        newCache
+                    )
+                    bookmarkChanged(response.id)
                 }
             }
         } finally {
