@@ -286,7 +286,11 @@ object SettingScreen : SearchableSettings {
                     Preference.PreferenceItem.ListPreference(
                         icon = painterResource(R.drawable.ic_baseline_history_24),
                         title = stringResource(R.string.novel_auto_update_interval_title),
-                        subtitle = stringResource(R.string.novel_auto_update_interval_desc),
+                        subtitleProvider = { value, _ ->"""
+                            ${stringResource(R.string.novel_auto_update_interval_desc)}
+                            ${stringResource(R.string.novel_auto_update_interval_current, value)}
+                        """.trimIndent()
+                        },
                         preference = settings.updates.novelAutoUpdateInterval,
                         entries = persistentMapOf(
                             8L to stringResource(R.string.novel_auto_update_interval_8h),

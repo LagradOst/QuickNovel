@@ -15,12 +15,11 @@ object UpdatesManager {
     fun addToWatchList(id: Int) = setKey(NOVEL_WATCH_FOLDER, id.toString(), true)
     fun removeFromWatchList(novelId: Int) = removeKey(NOVEL_WATCH_FOLDER, novelId.toString())
     fun isWatched(novelId: Int?): Boolean = getKey<Any>(NOVEL_WATCH_FOLDER, novelId.toString()) != null
+    fun getEntry(novelId: Int): ResultCached? = getKey<ResultCached>(RESULT_BOOKMARK, novelId.toString())
     fun getWatchList() = getKeys(NOVEL_WATCH_FOLDER)?.mapNotNull { key ->
         val id = key.substringAfterLast('/').toIntOrNull() ?: return@mapNotNull null
         getEntry(id)
     }.orEmpty()
-    fun getEntry(novelId: Int): ResultCached? = getKey<ResultCached>(RESULT_BOOKMARK, novelId.toString())
-    fun saveEntry(entry: ResultCached) = setKey(RESULT_BOOKMARK, entry.id.toString(), entry)
     fun migrateWatchList(oldId: Int, newId: Int) {
         if (isWatched(oldId)) {
             removeFromWatchList(oldId)
@@ -30,7 +29,7 @@ object UpdatesManager {
     fun markAsSeen(novelId: Int) {
         val e = getEntry(novelId) ?: return
         val updated = e.copy(lastTotalChapters = e.totalChapters)
-        saveEntry(updated)
+        setKey(RESULT_BOOKMARK, updated.id.toString(), updated)
     }
     suspend fun checkForUpdate(entry: ResultCached, ctx: Context): Pair<Int, ResultCached> {
         val updatedCached = BookState.updateReadingProgress(ImmutableSearchResponse.from(entry), -1, ctx)

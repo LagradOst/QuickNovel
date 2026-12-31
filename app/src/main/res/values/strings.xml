@@ -325,15 +325,10 @@
     <string name="permission_error">Permission error</string>
     <string name="tts_language_error">Unable to initialize TTS, download the language</string>
 
-    <!-- Novel Updates Tracker -->
+    <!-- Novel Updates -->
     <string name="updates_watch">Watch</string>
     <string name="updates_watching">Watching</string>
-    <string name="updates_title">Novel Updates</string>
-    <string name="updates_check_now">Check now</string>
-    <string name="updates_mark_seen">Mark as seen</string>
-    <string name="updates_new_chapters">%1$d new chapters (%2$d total)</string>
-
-    <!-- Novel Auto-Update Settings -->
+    <!-- Novel Updates Settings -->
     <string name="novel_auto_update_category">Notifications</string>
     <string name="novel_auto_update_enabled_title">New chapter notifications</string>
     <string name="novel_auto_update_enabled_desc">Periodically check watched novels for new chapters in the background</string>
@@ -343,18 +338,13 @@
     <string name="novel_auto_update_interval_12h">Every 12 hours</string>
     <string name="novel_auto_update_interval_24h">Every 24 hours</string>
     <string name="novel_auto_update_interval_current">Current: every %1$s hours</string>
-    <!-- Notification channel -->
-    <string name="novel_updates_channel_name">Novel Updates</string>
-    <string name="novel_updates_channel_desc">Notifies when watched novels have new chapters</string>
-    <!-- Notification content -->
-    <string name="novel_updates_notification_title">New chapters available!</string>
-    <string name="novel_updates_notification_body_single">%1$s has new chapters</string>
-    <string name="novel_updates_notification_body_multi">%1$d novels have new chapters</string>
-    <!-- Per-novel notification body -->
+
+    <!-- Notification body -->
     <plurals name="novel_updates_new_chapters">
         <item quantity="one">%1$d new chapter available</item>
         <item quantity="other">%1$d new chapters available</item>
     </plurals>
+    <string name="updates_mark_seen">Mark as seen</string>
 
     <!-- Some details -->
     <string name="unknown">Unknown</string>
