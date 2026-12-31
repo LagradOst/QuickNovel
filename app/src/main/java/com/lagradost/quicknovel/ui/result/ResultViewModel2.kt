@@ -43,6 +43,7 @@ import com.lagradost.quicknovel.ui.common.ImmutableChapterData
 import com.lagradost.quicknovel.ui.common.ImmutableChapterList
 import com.lagradost.quicknovel.ui.common.ImmutableReview
 import com.lagradost.quicknovel.ui.common.ImmutableSearchResponse
+import com.lagradost.quicknovel.util.novelUpdates.data.UpdatesManager
 import com.lagradost.quicknovel.ui.common.SearchResponseAction
 import com.lagradost.quicknovel.ui.common.SearchResponseOperation
 import com.lagradost.quicknovel.ui.result.ResultDialog.Bookmark
@@ -70,6 +71,7 @@ data class ResultState(
     val bookmark: ReadType = ReadType.NONE,
     val dialog: ResultDialog? = null,
     val api: APIRepository?,
+    val isWatching: Boolean = false,
 )
 
 @Immutable
@@ -96,6 +98,7 @@ enum class ChapterOperation {
 sealed class ResultPageAction {
     data class SetBookmark(val type: ReadType) : ResultPageAction()
     object OpenBookmark : ResultPageAction()
+    object ToggleWatch : ResultPageAction()
     object DismissDialog : ResultPageAction()
     object ExpandReviews : ResultPageAction()
     object Reload : ResultPageAction()
@@ -217,6 +220,7 @@ class ResultViewModel2(
             if (ReadType.NONE == type) {
                 removeKey(RESULT_BOOKMARK_STATE, id.toString())
                 removeKey(RESULT_BOOKMARK, id.toString())
+                UpdatesManager.removeFromWatchList(id)
             } else {
                 setKey(
                     RESULT_BOOKMARK_STATE, id.toString(), type.prefValue
@@ -257,7 +261,8 @@ class ResultViewModel2(
                     loadingResponse = false,
                     responseError = null,
                     bookmark = bookmarkState,
-                    chapters = newChaptersList(value, settings = appSettings)
+                    chapters = newChaptersList(value, settings = appSettings),
+                    isWatching = UpdatesManager.isWatched(value.id)
                 )
             }
 
@@ -348,7 +353,8 @@ class ResultViewModel2(
                 // how?
                 this
             } else {
-                copy(bookmark = getBookmarkState(id))
+                val newBookmark = getBookmarkState(id)
+                copy(bookmark = newBookmark, isWatching = if(newBookmark != ReadType.NONE) state.value.isWatching else false)
             }
         }
     }
@@ -406,6 +412,17 @@ class ResultViewModel2(
                 updateState {
                     copy(dialog = Bookmark(bookmark))
                 }
+            }
+
+            ResultPageAction.ToggleWatch -> {
+                val id = state.value.response?.id ?: return
+                val isWatching = !state.value.isWatching
+                if (state.value.bookmark == ReadType.NONE && isWatching) return
+
+                if(isWatching) UpdatesManager.addToWatchList(id)
+                else UpdatesManager.removeFromWatchList(id)
+
+                updateState { copy(isWatching = isWatching) }
             }
 
             ResultPageAction.DismissDialog -> {
