@@ -62,21 +62,23 @@ object BookState {
 
     /** Unique refresh reading check to allow many jobs to spawn the same */
     private val updateReadingProgress = ConcurrentHashMap<Int, Unit>()
-    suspend fun updateReadingProgress(response: ImmutableSearchResponse, page : Int, context: Context)  {
+    suspend fun updateReadingProgress(response: ImmutableSearchResponse, page : Int, context: Context): ResultCached?  {
         if(response.id == null) {
-            return
+            return null
         }
-        val api = Apis.getApiFromNameOrNull(response.apiName) ?: return
+        val api = Apis.getApiFromNameOrNull(response.apiName) ?: return null
+        var result: ResultCached? = null
         if(updateReadingProgress.putIfAbsent(response.id, Unit) != null) {
-            return
+            return null
         }
         try {
             BookDownloader2.refreshingChanged(BookDownloader2.RefreshQuery(id = response.id, refreshing = true, page = page))
             BookFiles.resetApiLastRequestTime(api)
             api.loadResult(url = response.url).onFailure { error ->
                 logError(error)
+                return null
             }.onSuccess { newResponse ->
-                val cached = getKey<ResultCached>(RESULT_BOOKMARK, response.id.toString()) ?: return
+                val cached = getKey<ResultCached>(RESULT_BOOKMARK, response.id.toString()) ?: return null
 
                 val newCache = newResponse.toResultCached(response.id)
                     .copy(cachedTime = cached.cachedTime,
@@ -98,11 +100,13 @@ object BookState {
                     )
                     bookmarkChanged(response.id)
                 }
+                result = newCache
             }
         } finally {
             updateReadingProgress.remove(response.id)
             BookDownloader2.refreshingChanged(BookDownloader2.RefreshQuery(id = response.id, refreshing = false, page = page))
         }
+        return result
     }
 
     /** Automatically */

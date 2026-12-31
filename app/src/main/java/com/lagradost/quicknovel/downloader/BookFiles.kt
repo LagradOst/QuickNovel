@@ -33,6 +33,7 @@ import com.lagradost.quicknovel.ui.common.ImmutableSearchResponse
 import com.lagradost.quicknovel.ui.download.DownloadFragment
 import com.lagradost.quicknovel.util.Apis
 import com.lagradost.quicknovel.util.ResultCached
+import com.lagradost.quicknovel.util.novelUpdates.data.UpdatesManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -493,6 +494,7 @@ object BookFiles {
             EPUB_CURRENT_POSITION_SCROLL_CHAR, toStatus.response.name,
             getKey<Int>(EPUB_CURRENT_POSITION_SCROLL_CHAR, fromStatus.response.name)
         )
+        UpdatesManager.migrateWatchList(fromStatus.id, toStatus.id)
         safe {
             removeDownloadedFiles(fromStatus)
         }
