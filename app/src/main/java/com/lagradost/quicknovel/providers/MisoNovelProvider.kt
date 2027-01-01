@@ -169,12 +169,10 @@ object MisoNovelProvider : MainAPI() {
 
         val ldBook = findLdBook(document)
 
-        val domAuthor = document.select("aside details dl > div").firstNotNullOfOrNull { row ->
-            val dt = row.selectFirst("dt")?.text()?.trim()?.lowercase() ?: return@firstNotNullOfOrNull null
-            if (!dt.contains("author")) return@firstNotNullOfOrNull null
-            row.selectFirst("dd")?.text()?.trim()
-                ?.takeIf { it.isNotEmpty() && !it.equals("not listed", ignoreCase = true) }
-        }
+        val domAuthor = document.selectFirst("p[class*=\"authorLine\"] span")
+            ?.text()
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && !it.equals("not listed", ignoreCase = true) }
         val bookAuthor = domAuthor ?: ldBook?.author?.name?.trim()?.takeIf { it.isNotEmpty() }
 
         val coverSrc = document.selectFirst("aside img")?.attr("src")?.takeIf { it.isNotBlank() }
@@ -238,7 +236,8 @@ object MisoNovelProvider : MainAPI() {
             .mapNotNull { item ->
                 val link = item.selectFirst("a[href^=\"/book/\"]") ?: return@mapNotNull null
                 val href = link.attr("href").trim().substringBefore("?").substringBefore("#")
-                val relTitle = link.selectFirst("strong")?.text()?.trim()
+                val relTitleEl = link.selectFirst("strong")?.clone()?.apply { select("span").remove() }
+                val relTitle = relTitleEl?.text()?.trim()
                     ?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 newSearchResponse(name = relTitle, url = href) {
                     posterUrl = resolveCoverUrl(link.selectFirst("img")?.attr("src"))
