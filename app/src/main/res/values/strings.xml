@@ -325,6 +325,27 @@
     <string name="permission_error">Permission error</string>
     <string name="tts_language_error">Unable to initialize TTS, download the language</string>
 
+    <!-- Novel Updates -->
+    <string name="updates_watch">Watch</string>
+    <string name="updates_watching">Watching</string>
+    <!-- Novel Updates Settings -->
+    <string name="novel_auto_update_category">Notifications</string>
+    <string name="novel_auto_update_enabled_title">New chapter notifications</string>
+    <string name="novel_auto_update_enabled_desc">Periodically check watched novels for new chapters in the background</string>
+    <string name="novel_auto_update_interval_title">Check interval</string>
+    <string name="novel_auto_update_interval_desc">How often to check for new chapters</string>
+    <string name="novel_auto_update_interval_8h">Every 8 hours</string>
+    <string name="novel_auto_update_interval_12h">Every 12 hours</string>
+    <string name="novel_auto_update_interval_24h">Every 24 hours</string>
+    <string name="novel_auto_update_interval_current">Current: every %1$s hours</string>
+
+    <!-- Notification body -->
+    <plurals name="novel_updates_new_chapters">
+        <item quantity="one">%1$d new chapter available</item>
+        <item quantity="other">%1$d new chapters available</item>
+    </plurals>
+    <string name="updates_mark_seen">Mark as seen</string>
+
     <!-- Some details -->
     <string name="unknown">Unknown</string>
     <string name="chapter">Chapter</string>

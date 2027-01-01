@@ -104,6 +104,8 @@ class UpdatePreferences(preferences: PreferenceStore) {
     )
     val skipUpdate = preferences.getString("skip_update_key", "")
     val apkInstaller = preferences.getInt("apk_installer_key",1)
+    val novelAutoUpdateEnabled = preferences.getBoolean("novel_auto_update_enabled", false)
+    val novelAutoUpdateInterval = preferences.getLong("novel_auto_update_interval", 24L)
 }
 
 class UIPreferences(preferences: PreferenceStore) {

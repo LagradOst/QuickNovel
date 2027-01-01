@@ -264,6 +264,9 @@
         <receiver
             android:name=".receivers.PackageInstallerStatusReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".receivers.MarkAsSeenReceiver"
+            android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -516,14 +516,14 @@ class MainActivity : AppCompatActivity() {
             val item = if (cd != null && cd.itemCount > 0) cd.getItemAt(0) else null
             val url = item?.text?.toString()
 
+            if (extraText != null && loadResultFromUrl(extraText)) {
+                return
+            }
             // idk what I am doing, just hope any of these work
             if (item?.uri != null && loadResultFromUrl(item.uri?.toString())) {
                 return
             }
             if (url != null && loadResultFromUrl(url)) {
-                return
-            }
-            if (extraText != null && loadResultFromUrl(extraText)) {
                 return
             }
         }

@@ -331,4 +331,25 @@
     <string name="rating_format_key">rating_format</string>
     <string name="grid_format_key">grid_format</string>
     <string name="log_cat">Logcat 🐈</string>
+
+    <!-- Novel Updates -->
+    <string name="updates_watch">Seguir</string>
+    <string name="updates_watching">Siguiendo</string>
+    <string name="novel_auto_update_category">Notificaciones</string>
+    <string name="novel_auto_update_enabled_title">Notificaciones de nuevos capítulos</string>
+    <string name="novel_auto_update_enabled_desc">Verificar periódicamente capítulos nuevos de novelas seguidas en segundo plano</string>
+    <string name="novel_auto_update_interval_title">Intervalo de verificación</string>
+    <string name="novel_auto_update_interval_desc">Con qué frecuencia buscar nuevos capítulos</string>
+    <string name="novel_auto_update_interval_8h">Cada 8 horas</string>
+    <string name="novel_auto_update_interval_12h">Cada 12 horas</string>
+    <string name="novel_auto_update_interval_24h">Cada 24 horas</string>
+    <string name="novel_auto_update_interval_current">Actualmente: cada %1$s horas</string>
+
+    <!-- Cuerpo de la notificacion -->
+    <plurals name="novel_updates_new_chapters">
+        <item quantity="one">%1$d capítulo nuevo disponible</item>
+        <item quantity="many">%1$d de capítulos nuevos disponibles</item>
+        <item quantity="other">%1$d capítulos nuevos disponibles</item>
+    </plurals>
+    <string name="updates_mark_seen">Marcar como visto</string>
 </resources>

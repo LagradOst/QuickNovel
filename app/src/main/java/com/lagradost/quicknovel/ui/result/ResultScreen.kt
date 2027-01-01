@@ -720,6 +720,13 @@ object ResultScreen {
                                     activity?.startActivity(Intent.createChooser(i, response.name))
                                 }
                             }
+                            TextIcon(
+                                stringResource(if (state.isWatching) R.string.updates_watching else R.string.updates_watch),
+                                icon = if (state.isWatching && state.bookmark != ReadType.NONE) R.drawable.ic_baseline_notifications_active_24 else R.drawable.notifications_active_24px,
+                                enabled = state.bookmark != ReadType.NONE,
+                            ) {
+                                onAction(ResultPageAction.ToggleWatch)
+                            }
                         }
                     }
                 }
@@ -2263,7 +2270,7 @@ object ResultScreen {
     }
 
     @Composable
-    fun RowScope.TextIcon(text: String, icon: Int, onClick: () -> Unit) {
+    fun RowScope.TextIcon(text: String, icon: Int, enabled: Boolean = true, onClick: () -> Unit) {
         val interactionSource = remember { MutableInteractionSource() }
         Column(
             verticalArrangement = Arrangement.Center,
@@ -2271,8 +2278,12 @@ object ResultScreen {
             modifier = Modifier
                 .weight(1.0f)
                 .fillMaxHeight()
-                .clickable(interactionSource = interactionSource, onClick = onClick)
-                .circle()
+                .then(
+                    if (enabled) Modifier
+                        .clickable(interactionSource = interactionSource, onClick = onClick)
+                        .circle()
+                    else Modifier.alpha(0.5f)
+                )
         ) {
             Text(
                 text = text,

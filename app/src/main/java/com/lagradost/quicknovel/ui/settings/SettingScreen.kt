@@ -70,6 +70,7 @@ import com.lagradost.quicknovel.util.AppUtils.openInBrowser
 import com.lagradost.quicknovel.util.BackupUtils
 import com.lagradost.quicknovel.util.SubtitleHelper
 import com.lagradost.quicknovel.util.UIHelper.clipboardHelper
+import com.lagradost.quicknovel.util.novelUpdates.services.NovelAutoUpdateScheduler
 import com.mihon.common.preference.AndroidPreferenceStore
 import com.mihon.presentation.settings.Preference
 import com.mihon.presentation.settings.SearchableSettings
@@ -266,6 +267,40 @@ object SettingScreen : SearchableSettings {
                         entries = stringArrayResource(R.array.RatingFormatData).zip(
                             stringArrayResource(R.array.RatingFormat)
                         ).associate { it }.toPersistentMap()
+                    ),
+                )
+            ),
+            Preference.PreferenceGroup(
+                title = stringResource(R.string.novel_auto_update_category),
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        icon = painterResource(R.drawable.notifications_active_24px),
+                        title = stringResource(R.string.novel_auto_update_enabled_title),
+                        subtitle = stringResource(R.string.novel_auto_update_enabled_desc),
+                        preference = settings.updates.novelAutoUpdateEnabled,
+                        onValueChanged = {
+                            NovelAutoUpdateScheduler.apply(context, enabled = it, interval = settings.updates.novelAutoUpdateInterval.get())
+                            true
+                        }
+                    ),
+                    Preference.PreferenceItem.ListPreference(
+                        icon = painterResource(R.drawable.ic_baseline_history_24),
+                        title = stringResource(R.string.novel_auto_update_interval_title),
+                        subtitleProvider = { value, _ ->"""
+                            ${stringResource(R.string.novel_auto_update_interval_desc)}
+                            ${stringResource(R.string.novel_auto_update_interval_current, value)}
+                        """.trimIndent()
+                        },
+                        preference = settings.updates.novelAutoUpdateInterval,
+                        entries = persistentMapOf(
+                            8L to stringResource(R.string.novel_auto_update_interval_8h),
+                            12L to stringResource(R.string.novel_auto_update_interval_12h),
+                            24L to stringResource(R.string.novel_auto_update_interval_24h),
+                        ).toPersistentMap(),
+                        onValueChanged = {
+                            NovelAutoUpdateScheduler.apply(context, enabled =settings.updates.novelAutoUpdateEnabled.get(), interval = it)
+                            true
+                        }
                     ),
                 )
             ),
