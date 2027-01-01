@@ -1,5 +1,6 @@
 package com.lagradost.quicknovel.providers
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.quicknovel.ErrorLoadingException
 import com.lagradost.quicknovel.HeadMainPageResponse
 import com.lagradost.quicknovel.LoadResponse
@@ -8,13 +9,13 @@ import com.lagradost.quicknovel.R
 import com.lagradost.quicknovel.Score
 import com.lagradost.quicknovel.SearchResponse
 import com.lagradost.quicknovel.fixUrl
+import com.lagradost.quicknovel.fixUrlNull
 import com.lagradost.quicknovel.newChapterData
 import com.lagradost.quicknovel.newSearchResponse
 import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.setStatus
-import com.lagradost.quicknovel.util.AppUtils.mapper
+import com.lagradost.quicknovel.util.AppUtils.parseJson
 import org.jsoup.nodes.Document
-import org.jsoup.nodes.Entities
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -66,39 +67,25 @@ object MisoNovelProvider : MainAPI() {
 
     private val CHAPTER_NUM_REGEX = Regex("""/chapter/(\d+)$""")
     private val CHAPTER_COUNT_REGEX = Regex("""^\d[\d,]*\s+Chapters?$""", RegexOption.IGNORE_CASE)
-    private val CHAPTER_BADGE_REGEX =
-        Regex("""^(Original title|Free account|Current|Last read)$""", RegexOption.IGNORE_CASE)
-    private val CHAPTER_WRAPPER_CLASS_REGEX =
-        Regex("""chapterText|chapterTitleWrap""", RegexOption.IGNORE_CASE)
     private val CHAPTER_PREFIX_REGEX = Regex("""^chapter\s+\d+""", RegexOption.IGNORE_CASE)
-    private val WHITESPACE_REGEX = Regex("""\s+""")
 
     private fun resolveCoverUrl(raw: String?): String? {
-        val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val absolute = fixUrl(trimmed)
-        return try {
-            val uri = URI(absolute)
-            if (uri.path == "/_next/image") {
-                val inner = uri.rawQuery
-                    ?.split("&")
-                    ?.firstOrNull { it.startsWith("url=") }
-                    ?.substringAfter("url=")
-                    ?.let { URLDecoder.decode(it, "UTF-8") }
-                if (!inner.isNullOrBlank()) fixUrl(inner) else absolute
-            } else {
-                absolute
-            }
-        } catch (_: Exception) {
-            absolute
-        }
+        val absolute = fixUrlNull(raw?.trim()) ?: return null
+        val uri = runCatching { URI(absolute) }.getOrNull() ?: return absolute
+        if (uri.path != "/_next/image") return absolute
+        val inner = uri.rawQuery
+            ?.split("&")
+            ?.firstOrNull { it.startsWith("url=") }
+            ?.substringAfter("url=")
+            ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }
+        return if (!inner.isNullOrBlank()) fixUrl(inner) else absolute
     }
 
-    private fun parseBrowseList(document: Document): List<SearchResponse> {
-        val seen = HashSet<String>()
-        return document.select("ul[aria-label=\"Results\"] > li").mapNotNull { row ->
+    private fun parseBrowseList(document: Document): List<SearchResponse> =
+        document.select("ul[aria-label=\"Results\"] > li").mapNotNull { row ->
             val link = row.selectFirst("h3 a[href^=\"/book/\"]") ?: return@mapNotNull null
             val href = link.attr("href").trim().substringBefore("?").substringBefore("#")
-            if (href.isEmpty() || !seen.add(href)) return@mapNotNull null
+            if (href.isEmpty()) return@mapNotNull null
 
             val titleClone = link.clone()
             titleClone.select("span").remove()
@@ -115,6 +102,15 @@ object MisoNovelProvider : MainAPI() {
                 latestChapter = chapterCount
             }
         }
+
+    private fun findLdBook(document: Document): LdNode? {
+        for (script in document.select("script[type=\"application/ld+json\"]")) {
+            val rawJson = script.data().trim()
+            if (rawJson.isEmpty()) continue
+            val graph = runCatching { parseJson<LdGraph>(rawJson) }.getOrNull()?.graph ?: continue
+            graph.firstOrNull { it.type == "Book" && !it.url.isNullOrBlank() }?.let { return it }
+        }
+        return null
     }
 
     override suspend fun loadMainPage(
@@ -171,72 +167,18 @@ object MisoNovelProvider : MainAPI() {
                 ?.takeIf { it.isNotEmpty() }
             ?: throw ErrorLoadingException("Title not found")
 
-        var bookAuthor: String? = null
-        for (row in document.select("aside details dl > div")) {
-            val dt = row.selectFirst("dt")?.text()?.trim()?.lowercase() ?: continue
-            if (dt.contains("author")) {
-                val value = row.selectFirst("dd")?.text()?.trim()
-                if (!value.isNullOrEmpty() && !value.equals("not listed", ignoreCase = true)) {
-                    bookAuthor = value
-                    break
-                }
-            }
-        }
+        val ldBook = findLdBook(document)
 
-        var ratingValue: Double? = null
-        var ratingCount: Int? = null
-        var ldCover: String? = null
-
-        for (script in document.select("script[type=\"application/ld+json\"]")) {
-            val rawJson = script.data().trim()
-            if (rawJson.isEmpty()) continue
-            runCatching {
-                val root = mapper.readTree(rawJson) ?: return@runCatching
-                val graph = root.get("@graph")
-                val nodes = if (graph != null && graph.isArray) {
-                    graph.toList()
-                } else {
-                    listOf(root)
-                }
-                for (node in nodes) {
-                    if (bookAuthor == null) {
-                        val aName = node.get("author")
-                            ?.get("name")
-                            ?.takeIf { it.isTextual }
-                            ?.asText()
-                            ?.trim()
-                        if (!aName.isNullOrEmpty()) {
-                            bookAuthor = aName
-                        }
-                    }
-                    if (ldCover == null) {
-                        val imgNode = node.get("image")
-                        val imgUrl = when {
-                            imgNode == null -> null
-                            imgNode.isTextual -> imgNode.asText().trim()
-                            imgNode.isObject -> imgNode.get("url")
-                                ?.takeIf { it.isTextual }
-                                ?.asText()
-                                ?.trim()
-                            else -> null
-                        }
-                        if (!imgUrl.isNullOrEmpty()) {
-                            ldCover = imgUrl
-                        }
-                    }
-                    val agg = node.get("aggregateRating")
-                    if (agg != null && agg.isObject) {
-                        val rv = agg.get("ratingValue")?.asDouble(0.0) ?: 0.0
-                        val rc = agg.get("ratingCount")?.asInt(0) ?: 0
-                        if (rv > 0.0) ratingValue = rv
-                        if (rc > 0) ratingCount = rc
-                    }
-                }
-            }
+        val domAuthor = document.select("aside details dl > div").firstNotNullOfOrNull { row ->
+            val dt = row.selectFirst("dt")?.text()?.trim()?.lowercase() ?: return@firstNotNullOfOrNull null
+            if (!dt.contains("author")) return@firstNotNullOfOrNull null
+            row.selectFirst("dd")?.text()?.trim()
+                ?.takeIf { it.isNotEmpty() && !it.equals("not listed", ignoreCase = true) }
         }
+        val bookAuthor = domAuthor ?: ldBook?.author?.name?.trim()?.takeIf { it.isNotEmpty() }
 
         val coverSrc = document.selectFirst("aside img")?.attr("src")?.takeIf { it.isNotBlank() }
-            ?: ldCover
+            ?: ldBook?.image?.trim()?.takeIf { it.isNotEmpty() }
             ?: document.selectFirst("meta[property=\"og:image\"]")?.attr("content")
 
         val synopsisParts = document.select("section[aria-labelledby=\"book-description-title\"] p")
@@ -257,36 +199,22 @@ object MisoNovelProvider : MainAPI() {
             .mapNotNull { it.text().trim().takeIf { t -> t.isNotEmpty() && t !in genreSet } }
             .distinct()
 
-        val bookPath = try {
-            URI(cleanUrl).path?.trimEnd('/') ?: ""
-        } catch (_: Exception) {
-            ""
-        }
+        val bookPath = runCatching { URI(cleanUrl).path?.trimEnd('/') }.getOrNull().orEmpty()
         val chapterPrefix = if (bookPath.isNotEmpty()) "$bookPath/chapter/" else "/chapter/"
-        val seenChapters = HashSet<String>()
         val chapters = document.select("section#chapters a[href^=\"$chapterPrefix\"]")
             .mapNotNull { link ->
                 val href = link.attr("href").trim().substringBefore("?").substringBefore("#")
-                if (href.isEmpty() || !seenChapters.add(href)) return@mapNotNull null
+                if (href.isEmpty()) return@mapNotNull null
 
                 val chapterNumber = CHAPTER_NUM_REGEX.find(href)?.groupValues?.get(1)?.toIntOrNull()
                 val releaseDate = link.selectFirst("time")?.attr("datetime")?.trim()
                     ?.substringBefore("T")
                     ?.takeIf { it.isNotEmpty() }
 
-                val titleClone = link.clone()
-                titleClone.select("time").remove()
-                val rawTitle = titleClone.select("span").firstOrNull { span ->
-                    val cls = span.attr("class")
-                    val txt = span.text().trim()
-                    if (txt.isEmpty()) return@firstOrNull false
-                    if (chapterNumber != null && txt == chapterNumber.toString()) {
-                        return@firstOrNull false
-                    }
-                    if (CHAPTER_BADGE_REGEX.matches(txt)) return@firstOrNull false
-                    !CHAPTER_WRAPPER_CLASS_REGEX.containsMatchIn(cls)
-                }?.text()?.trim()
-                    ?: titleClone.text().replace(WHITESPACE_REGEX, " ").trim()
+                val rawTitle = link.selectFirst("span[class*=\"chapterTitleWrap\"] > span")
+                    ?.text()
+                    ?.trim()
+                    .orEmpty()
 
                 val chapterName = when {
                     chapterNumber == null -> rawTitle.ifEmpty { "Chapter" }
@@ -318,6 +246,8 @@ object MisoNovelProvider : MainAPI() {
             }
 
         val rawStatus = document.selectFirst("dd[data-status]")?.attr("data-status")
+        val ratingValue = ldBook?.aggregateRating?.ratingValue?.takeIf { it > 0.0 }
+        val ratingCount = ldBook?.aggregateRating?.ratingCount?.takeIf { it > 0 }
 
         return newStreamResponse(name = title, url = cleanUrl, data = chapters) {
             posterUrl = resolveCoverUrl(coverSrc)
@@ -337,29 +267,28 @@ object MisoNovelProvider : MainAPI() {
     override suspend fun loadHtml(url: String): String? {
         val document = app.get(url).document
         val body = document.selectFirst("article div[translate=\"yes\"]") ?: return null
-
-        body.select(
-            "script, style, iframe, object, embed, form, input, button, link, meta, base, svg, math"
-        ).remove()
-
-        val contentHtml = body.html().trim()
-        if (contentHtml.isEmpty()) return null
-
-        val heading = document.selectFirst("article h1")?.text()?.trim()
-        val headingHtml = if (!heading.isNullOrEmpty()) {
-            "<h2>${Entities.escape(heading)}</h2>"
-        } else {
-            ""
-        }
-
-        val isSignupGated = document.selectFirst("[data-signup-gate-wall]") != null
-        val gateFooter = if (isSignupGated) {
-            val escapedUrl = Entities.escape(url)
-            "<hr><p><strong>Continue reading free on MisoNovel:</strong> Visit <a href=\"$escapedUrl\">$escapedUrl</a> to unlock the latest chapters.</p>"
-        } else {
-            ""
-        }
-
-        return "$headingHtml$contentHtml$gateFooter"
+        body.select("script, style, iframe, form, button, svg").remove()
+        return body.html().trim().ifEmpty { null }
     }
+
+    data class LdGraph(
+        @JsonProperty("@graph") val graph: List<LdNode>? = null,
+    )
+
+    data class LdNode(
+        @JsonProperty("@type") val type: String? = null,
+        @JsonProperty("url") val url: String? = null,
+        @JsonProperty("author") val author: LdAuthor? = null,
+        @JsonProperty("image") val image: String? = null,
+        @JsonProperty("aggregateRating") val aggregateRating: LdAggregateRating? = null,
+    )
+
+    data class LdAuthor(
+        @JsonProperty("name") val name: String? = null,
+    )
+
+    data class LdAggregateRating(
+        @JsonProperty("ratingValue") val ratingValue: Double? = null,
+        @JsonProperty("ratingCount") val ratingCount: Int? = null,
+    )
 }
