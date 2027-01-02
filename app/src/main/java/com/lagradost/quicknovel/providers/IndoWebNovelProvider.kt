@@ -18,6 +18,8 @@ import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.setStatus
 import com.lagradost.quicknovel.synopsis
 import com.lagradost.quicknovel.toUrlBuilderSafe
+import android.util.Base64
+import java.nio.charset.StandardCharsets
 
 object IndoWebNovelProvider : IndoWebNovelAPI()
 
@@ -96,10 +98,16 @@ open class IndoWebNovelAPI : MainAPI() {
         con.select("input, div.reader-settings, label.showsetting, div.entry-pagination, div.ads, div.comment")
             .remove()
 
-        val res = con.select("div.content > div.container > div > *")
-            .joinToString("<br>")
+        val res = con.selectFirst("div#chapter-content[data-content]")?.attr("data-content")
 
-        return res.ifBlank { null }
+        return if(res.isNullOrBlank()){
+            con.select("div.content > div.container > div > *").joinToString("<br>")
+        } else{
+            runCatching {
+                val decodedBytes = Base64.decode(res, Base64.DEFAULT)
+                String(decodedBytes, StandardCharsets.UTF_8)
+            }.getOrNull()
+        }
     }
 
     override suspend fun search(query: String): List<SearchResponse> {

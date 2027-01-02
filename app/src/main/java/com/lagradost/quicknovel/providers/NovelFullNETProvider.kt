@@ -10,4 +10,5 @@ object NovelFullNETProvider: AllNovelAPI() {
     override val iconId = R.drawable.icon_novelfull
     override val iconBackgroundId = R.color.white
     override val requireMobilUserAgent = true
+    override val usesCloudFlareKiller = true
 }

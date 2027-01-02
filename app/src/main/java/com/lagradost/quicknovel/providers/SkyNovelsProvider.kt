@@ -1,17 +1,29 @@
 package com.lagradost.quicknovel.providers
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.lagradost.quicknovel.ChapterData
+import com.lagradost.quicknovel.ErrorLoadingException
 import com.lagradost.quicknovel.HeadMainPageResponse
 import com.lagradost.quicknovel.LoadResponse
 import com.lagradost.quicknovel.MainAPI
 import com.lagradost.quicknovel.R
 import com.lagradost.quicknovel.Score
 import com.lagradost.quicknovel.SearchResponse
+import com.lagradost.quicknovel.fixUrl
+import com.lagradost.quicknovel.add
+import com.lagradost.quicknovel.addPath
+import com.lagradost.quicknovel.ifCase
+import com.lagradost.quicknovel.network.WebViewResolver
 import com.lagradost.quicknovel.newChapterData
 import com.lagradost.quicknovel.newSearchResponse
 import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.setStatus
+import com.lagradost.quicknovel.toUrlBuilderSafe
 import com.lagradost.quicknovel.util.AppUtils.parseJson
+import kotlinx.coroutines.delay
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
 
 object SkyNovelsProvider : MainAPI() {
     override val name = "SkyNovels"
@@ -22,16 +34,17 @@ object SkyNovelsProvider : MainAPI() {
     override val iconBackgroundId = R.color.colorPrimaryWhite
 
     override val mainCategories = listOf(
-        "Todas" to "",
-        "En emisión" to "Active",
-        "Finalizadas" to "Finished"
+        "Todo" to "active",
+        "Finalizadas" to "finished"
     )
 
     override val orderBys = listOf(
         "Recientes" to "updated",
-        "Título" to "title",
+        "Más antiguas" to "created",
+        "Más leídas" to "views",
+        "Mejor valoradas" to "rating",
         "Más capítulos" to "chapters",
-        "Más vistas" to "view"
+        "A-Z" to "title"
     )
 
     override val tags = listOf(
@@ -77,10 +90,10 @@ object SkyNovelsProvider : MainAPI() {
         "Yaoi" to "30"
     )
 
-    private val apiBase = "https://api.skynovels.net/api/"
+    private val apiBase = "https://api.skynovels.net/v1"
 
     private fun buildPoster(image: String?): String? {
-        return image?.let { "${apiBase}get-image/$it/novels/false" }
+        return image?.let { "${apiBase}/media/a/${it.replace(".webp", "")}/w900.webp" }
     }
 
     private fun toSearchResponse(novel: Novel): SearchResponse? {
@@ -95,52 +108,56 @@ object SkyNovelsProvider : MainAPI() {
         }
     }
 
-    private data class NovelListResponse(val novels: List<Novel> = emptyList())
+    private data class NovelListResponse(
+        @JsonProperty("items") val novels: List<Novel> = emptyList()
+    )
 
     private data class Novel(
         val id: Int,
-        @JsonProperty("nvl_title") val title: String,
-        @JsonProperty("nvl_name") val slug: String? = null,
-        @JsonProperty("nvl_writer") val writer: String? = null,
-        @JsonProperty("nvl_content") val summary: String? = null,
-        @JsonProperty("nvl_status") val status: String? = null,
-        @JsonProperty("nvl_rating") val rating: Double? = null,
+        @JsonProperty("title") val title: String,
+        @JsonProperty("slug") val slug: String? = null,
+        @JsonProperty("writer") val writer: String? = null,
+        @JsonProperty("synopsis_excerpt") val summary: String? = null,
+        @JsonProperty("status") val status: String? = null,
+        @JsonProperty("rating") val rating: Double? = null,
         @JsonProperty("image") val image: String? = null,
         @JsonProperty("genres") val genres: List<Genre> = emptyList(),
         @JsonProperty("nvl_chapters") val chapters: Int? = null
     )
 
-    private data class Genre(@JsonProperty("genre_name") val name: String? = null)
-
-    private data class NovelDetailResponse(@JsonProperty("novel") val novel: List<NovelDetail> = emptyList())
+    private data class Genre(
+        @JsonProperty("name") val name: String? = null
+    )
 
     private data class NovelDetail(
-        val id: Int,
-        @JsonProperty("nvl_title") val title: String,
-        @JsonProperty("nvl_name") val slug: String? = null,
-        @JsonProperty("nvl_writer") val writer: String? = null,
-        @JsonProperty("nvl_content") val content: String? = null,
-        @JsonProperty("nvl_status") val status: String? = null,
+        @JsonProperty("acronym") val acronym: String? = null,
+        @JsonProperty("id") val id: Int,
+        @JsonProperty("title") val title: String,
+        @JsonProperty("slug") val slug: String? = null,
+        @JsonProperty("writer") val writer: String? = null,
+        @JsonProperty("synopsis") val content: String? = null,
+        @JsonProperty("status") val status: String? = null,
         @JsonProperty("image") val image: String? = null,
         @JsonProperty("genres") val genres: List<Genre> = emptyList(),
         @JsonProperty("volumes") val volumes: List<Volume> = emptyList()
     )
 
     private data class Volume(
-        @JsonProperty("vlm_title") val title: String? = null,
-        val chapters: List<Chapter> = emptyList()
+        @JsonProperty("title") val title: String? = null,
+        @JsonProperty("chapters") val chapters: Int? = null,
+        @JsonProperty("id") val id: Int? = null
     )
 
+    private data class ChapterListRes(
+        @JsonProperty("items") val items: List<Chapter>
+    )
     private data class Chapter(
-        val id: Int,
-        @JsonProperty("chp_index_title") val title: String? = null,
-        @JsonProperty("chp_name") val slug: String? = null,
-        @JsonProperty("createdAt") val date: String? = null
+        @JsonProperty("id") val id: Int,
+        @JsonProperty("title") val title: String? = null,
+        @JsonProperty("slug") val slug: String? = null,
+        @JsonProperty("created_at") val date: String? = null,
+        @JsonProperty("number") val number: Int? = null
     )
-
-    private data class ChapterResponse(val chapter: List<ChapterContent> = emptyList())
-    private data class ChapterContent(@JsonProperty("chp_content") val content: String? = null)
-
 
     override suspend fun loadMainPage(
         page: Int,
@@ -148,40 +165,61 @@ object SkyNovelsProvider : MainAPI() {
         orderBy: String?,
         tag: String?,
     ): HeadMainPageResponse {
-        val url = buildString {
-            append("${apiBase}novels?page=$page&direction=desc")
-            orderBy?.takeIf { it.isNotBlank() }?.let { append("&order=$it") }
-            mainCategory?.takeIf { it.isNotBlank() }?.let { append("&status=$it") }
-            tag?.takeIf { it.isNotBlank() }?.let { append("&genres=$it") }
-        }
-
+        val url = apiBase.toUrlBuilderSafe()
+            .addPath("novels")
+            .add("page" to page)
+            .add("limit" to 50)
+            .ifCase(!orderBy.isNullOrBlank()) {add("order"  to orderBy!!)}
+            .add("direction", "desc")
+            .ifCase(!mainCategory.isNullOrBlank()) {add("status"  to mainCategory!!)}
+            .ifCase(!tag.isNullOrBlank()) {add("genres"  to tag!!)}
+            .add("fields", "card")
+            .toString()
         val root = app.get(url, referer = mainUrl).parsed<NovelListResponse>()
         return HeadMainPageResponse(url, root.novels.mapNotNull(::toSearchResponse))
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val root = app.get("${apiBase}novels?q=$query", referer = mainUrl)
+        val root = app.get("${apiBase}/novels?page=1&limit=20&q=${URLEncoder.encode(query, "UTF-8")}&order=updated&direction=desc&status=active%2Cinactive%2Cfinished&fields=card",
+            referer = mainUrl)
             .parsed<NovelListResponse>()
         return root.novels.mapNotNull(::toSearchResponse)
     }
 
     override suspend fun load(url: String): LoadResponse? {
-        val id = url.split("/").getOrNull(4)?.toIntOrNull() ?: return null
-        val res = app.get("${apiBase}novel/$id/reading?&q", referer = mainUrl)
-        val root = parseJson<NovelDetailResponse>(res.text)
-        val novel = root.novel.firstOrNull() ?: return null
+        val id = url.substringAfter("/novelas/").substringBefore("/").toIntOrNull() ?: return null
+        val slug = url.removeSuffix("/").substringAfterLast("/").substringBeforeLast("#")
+        val novel = app.get("${apiBase}/novels/$id?include=stats%2Cvolumes%2Cedges", referer = mainUrl, timeout = 60, cacheTime = 1, cacheUnit = TimeUnit.DAYS).parsed<NovelDetail>()
+        if(novel.volumes.isEmpty()) throw ErrorLoadingException("No se cargo correctamente la novela")
+        val chapters = mutableListOf<ChapterData>()
+        novel.volumes.forEach { v->
+            val volRes = app.get("$apiBase/novels/$id/chapters/search?page=1&limit=100&order=asc&volume=${v.id}", cacheTime = 1, cacheUnit = TimeUnit.DAYS).parsed<ChapterListRes>()
+            volRes.items.forEach { ch->
+                chapters.add(
+                    newChapterData(ch.title ?: "", "$mainUrl/novelas/$id/$slug/${ch.id}/"){
+                        dateOfRelease = ch.date
+                    }
+                )
+            }
+            if (volRes.items.size < (v.chapters ?: 0)) {
+                val lastChapter = volRes.items.last()
+                val firstNum = volRes.items.first().number ?: 1
+                val totalChapters = v.chapters ?: 0
+                val lastNum = lastChapter.number ?: volRes.items.size
 
-        val chapters = novel.volumes.flatMap { volume ->
-            volume.chapters.map { c ->
-                newChapterData(
-                    name = "${volume.title ?: "Vol"} - ${c.title ?: "Cap"}",
-                    url = "$mainUrl/novelas/${novel.id}/${novel.slug}/${c.id}/${c.slug}"
-                ) {
-                    dateOfRelease = c.date
+                var currentId = 1
+                for (i in (lastNum + 1) .. (firstNum + totalChapters)) {
+                    chapters.add(
+                        newChapterData(
+                            "Capitulo $i",
+                            "$mainUrl/novelas/$id/$slug/${lastChapter.id + currentId}"
+                        )
+                    )
+                    currentId++
                 }
             }
+            delay(3.seconds)
         }
-
         return newStreamResponse(
             name = novel.title,
             url = "$mainUrl/novelas/${novel.id}/${novel.slug}",
@@ -196,23 +234,15 @@ object SkyNovelsProvider : MainAPI() {
     }
 
     override suspend fun loadHtml(url: String): String? {
-        val chapterId = url.split("/").getOrNull(6) ?: return null
-        val root =
-            app.get("${apiBase}novel-chapter/$chapterId", referer = mainUrl)
-                .parsed<ChapterResponse>()
-        val rawContent = root.chapter.firstOrNull()?.content ?: return null
-
-        return buildString {
-            rawContent.split("\n").filter { it.isNotBlank() }.forEach { line ->
-                val txt = line.trim()
-                if (txt.startsWith("![](")) {
-                    val imgUrl = txt.substringAfter("![](").substringBefore(")")
-                        .let { if (it.startsWith("/api/")) "$apiBase${it.removePrefix("/api/")}" else it }
-                    append("<img src=\"$imgUrl\"><br>")
-                } else {
-                    append("<p>$txt</p>")
-                }
+        val html = WebViewResolver(selectorToFinish = "p[data-paragraph-id]").getHtml(url) ?: return null
+        val doc = org.jsoup.Jsoup.parse(html)
+        doc.select("img").forEach { img ->
+            val src = img.attr("src")
+            if (src.isNotBlank()) {
+                img.attr("src", fixUrl(src))
             }
         }
+        doc.select(".chapter-ad-slot, .chapter-completion, .chapter-navigation, .reactions-section, .reaction-save-status, .reaction-login-callout, .chapter-meta-toggle, .chapter-action-bar, .skm-inline-banner--compact").remove()
+        return doc.selectFirst("div.skn-chp-chapter")?.html()
     }
 }

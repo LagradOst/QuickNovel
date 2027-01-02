@@ -140,32 +140,23 @@ object FenrirRealProvider : MainAPI() {
                 }
             }
 
-        val title = infoDiv.selectFirst("h1")?.text() ?: throw Exception("Title not found")
+        val title = infoDiv.selectFirst("h1")?.text() ?: document.selectFirst("meta[property=og:title]")?.attr("content") ?: throw Exception("Title not found")
         val script =
             document.select("script").find { it.html().contains("seriesData") }?.html() ?: ""
 
         return newStreamResponse(title, url, chapters) {
-            infoDiv.select(" > div").forEachIndexed { index, inf ->
-                when (index) {
-                    1 -> {
-                        setStatus(inf.selectFirst("span")?.text())
-                    }
-
-                    2 -> {
-                        this.author = inf.selectFirst("a")?.text()
-                    }
-
-                    3 -> {
-                        this.tags = infoDiv.select("a").mapNotNull {
-                            it.text().trim().takeIf { text -> text.isNotEmpty() }
-                        }
-                    }
-                }
-            }
-            this.synopsis = document.selectFirst("div.synopsis")?.text()
-            this.posterUrl = document.selectFirst("meta[property=og:image]")?.attr("content")
+            setStatus(infoDiv.selectFirst("#series-badges span")?.text())
+            this.author = infoDiv.selectFirst("a[href^='/user/']")?.text() ?: infoDiv.select("div.flex.items-center.gap-1 a").text()
+            this.tags = document.select("#series-genres a").mapNotNull {
+                it.text().trim().takeIf { text -> text.isNotEmpty() && !text.startsWith("+") }
+            }.distinct()
+            this.synopsis = document.select("div.synopsis p").joinToString("\n\n")
+            val coverRegex = Regex("""cover\s*:\s*"([^"]+)"""")
+            val coverPath = coverRegex.find(script)?.groupValues?.get(1)
+            this.posterUrl = fixUrlNull(coverPath) ?: document.selectFirst("meta[property=og:image]")?.attr("content")
             related = getRelated(url)
-            reviewData = Regex("""seriesData:\{id:(\d+)""").find(script)?.groupValues?.get(1)
+            reviewData = Regex("""series_id\s*:\s*(\d+)""").find(script)?.groupValues?.get(1)
+                ?: Regex("""id\s*:\s*(\d+)""").find(script)?.groupValues?.get(1)
         }
     }
 
@@ -189,10 +180,14 @@ object FenrirRealProvider : MainAPI() {
         repeat(2){
             try {
                 val response = WebViewResolver(selectorToFinish = "div[id^='reader-area-'] > p:nth-child(7)").getHtml(url)
-                val chapterHtml = Jsoup.parse(response ?: throw ErrorLoadingException("Can't load chapter"))
+                val chapterHtml = Jsoup.parse(response ?: "").selectFirst("div[id^='reader-area-']")?: throw ErrorLoadingException("Can't load chapter")
                 chapterHtml.select("script, style, iframe, svg, noscript").remove()
-                chapterHtml.select("[aria-hidden=\"true\"], [aria-label='Advertisement'], [role='complementary']").remove()
-                return chapterHtml.selectFirst("div[id^='reader-area-']")?.html()
+                chapterHtml.select("[aria-hidden=\"true\"], [aria-label='Advertisement'], [role='complementary'], .c625842294b61").remove()
+                chapterHtml.select("p").forEach { p ->
+                    val cleaned = p.html().replace(Regex("""[\u200B-\u200D\uFEFF\u200E\u200F\u00AD\uE0000-\uE007F]|[\uDB40][\uDC00-\uDC7F]|\p{Cf}"""), "")
+                    p.html(cleaned)
+                }
+                return chapterHtml.html()
             }catch (e: Exception){
                 logError(e)
             }

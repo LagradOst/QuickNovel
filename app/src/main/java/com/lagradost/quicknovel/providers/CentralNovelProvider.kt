@@ -19,7 +19,7 @@ object CentralNovelProvider : MainAPI() {
     override val mainUrl = "https://centralnovel.com"
     override val iconId = R.drawable.icon_centralnovel
     override val hasMainPage = true
-    override val rateLimitTime = 800L
+    override val rateLimitTime = 2000L
     override val usesCloudFlareKiller = true
     override val lang = "pt"
     override suspend fun loadMainPage(
@@ -29,7 +29,7 @@ object CentralNovelProvider : MainAPI() {
         tag: String?
     ): HeadMainPageResponse {
         val url = "$mainUrl/series/?page=$page"
-        val document = app.get(url, headers = cloudflareHeaders(waitSelector = "div.listupd > article")).document
+        val document = app.get(url).document
 
         val returnValue = document.select("div.listupd > article").mapNotNull { novel ->
             val a = novel.selectFirst("a.tip") ?: return@mapNotNull null
@@ -45,7 +45,7 @@ object CentralNovelProvider : MainAPI() {
     }
 
     override suspend fun load(url: String): LoadResponse {
-        val document = app.get(url, cloudflareHeaders(waitSelector = "h1.entry-title")).document
+        val document = app.get(url).document
         document.select("style, iframe, svg, noscript").remove()
 
 
@@ -93,22 +93,22 @@ object CentralNovelProvider : MainAPI() {
     }
 
     override suspend fun loadHtml(url: String): String? {
-        val doc = app.get(url, cloudflareHeaders(waitSelector = "div.epcontent")).document
+        val doc = app.get(url).document
         val chapterHtml = doc.selectFirst("div.epcontent")
         chapterHtml?.select("script, style, iframe, svg, noscript")?.remove()
         return chapterHtml?.html()
     }
 
-    override suspend fun search(query: String): List<SearchResponse>? {
-        val res = app.post("$mainUrl//wp-admin/admin-ajax.php", data = mapOf(
+    override suspend fun search(query: String): List<SearchResponse> {
+        val res = app.post("$mainUrl/wp-admin/admin-ajax.php", data = mapOf(
             "action" to "ts_ac_do_search",
             "ts_ac_query" to query
         )).parsed<Series>()
-        return res.series.first().all.map {
+        return res.series.firstOrNull()?.all?.map {
             newSearchResponse(it.postTitle, it.postLink){
                 this.posterUrl = it.postImage
             }
-        }
+        }.orEmpty()
     }
 
     data class Series(

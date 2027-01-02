@@ -13,6 +13,7 @@ import com.lagradost.quicknovel.newSearchResponse
 import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.network.WebViewResolver
 import com.lagradost.quicknovel.setStatus
+import com.lagradost.quicknovel.util.CommonHeaders
 import org.jsoup.Jsoup
 
 object ScribblehubProvider : MainAPI() {
@@ -63,15 +64,12 @@ object ScribblehubProvider : MainAPI() {
     }
 
     override suspend fun load(url: String): LoadResponse {
-        val id = Regex("series/([0-9]*?)/")
-            .find(url)
-            ?.groupValues
-            ?.get(1)
-            ?.toIntOrNull()
-            ?: throw ErrorLoadingException("Error getting Id of $url")
-
         val document = app.get(url).document
+        val listUrl = document.selectFirst("div[class^=\"read_buttons\"] > a")?.attr("href")
+        val id1 = listUrl?.substringAfter("/read/")?.substringBefore("-") ?: ""
+        val id2 = listUrl?.substringAfterLast("/chapter/")?.substringBeforeLast("/") ?: ""
 
+        //this because of tls fingerprinting
         val ajaxResponse = WebViewResolver(
             scriptToFinish = """
                 fetch('$mainUrl/wp-admin/admin-ajax.php', {
@@ -80,7 +78,7 @@ object ScribblehubProvider : MainAPI() {
                         'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
                         'X-Requested-With': 'XMLHttpRequest'
                     },
-                    body: 'action=wi_getreleases_pagination&pagenum=1&mypostid=$id'
+                    body: 'action=wi_gettocchp&strSID=$id1&strmypostid=$id2&strFic='
                 })
                 .then(response => response.text())
                 .then(html => NativeAndroid.onElementFound(html));
@@ -89,7 +87,7 @@ object ScribblehubProvider : MainAPI() {
         ).getHtml(url)
 
         val doc = Jsoup.parse(ajaxResponse ?: throw ErrorLoadingException("Can't load chapters"))
-        val items = doc.select("ol.toc_ol > li")
+        val items = doc.select("div.toc_ol > li, ol.toc_ol > li, ol.ol_toc > li")
         val data = items.mapIndexedNotNull { index, element ->
             val aHeader = element.selectFirst("> a")
             val href = aHeader?.attr("href")

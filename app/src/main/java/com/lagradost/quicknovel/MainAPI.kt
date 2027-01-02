@@ -274,7 +274,7 @@ fun LoadResponse.setStatus(status: String?): Boolean {
         return false
     }
     this.status = when (status.lowercase().trim()) {
-        "ongoing", "on-going", "on_going", "releasing", "連載" -> ReleaseStatus.Ongoing
+        "ongoing", "on-going", "on_going", "releasing", "active", "連載" -> ReleaseStatus.Ongoing
         "completed", "complete", "done", "全本", "完結" -> ReleaseStatus.Completed
         "hiatus", "paused", "pause" -> ReleaseStatus.Paused
         "dropped", "drop" -> ReleaseStatus.Dropped

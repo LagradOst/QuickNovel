@@ -8,7 +8,6 @@ import com.lagradost.quicknovel.LoadResponse
 import com.lagradost.quicknovel.MainAPI
 import com.lagradost.quicknovel.R
 import com.lagradost.quicknovel.SearchResponse
-import com.lagradost.quicknovel.fixUrl
 import com.lagradost.quicknovel.fixUrlNull
 import com.lagradost.quicknovel.newChapterData
 import com.lagradost.quicknovel.newSearchResponse
@@ -16,7 +15,6 @@ import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.setStatus
 import org.jsoup.nodes.Document
 import android.net.Uri
-import java.net.URLEncoder
 
 object GalaxyNovelsProvider : GalaxyNovelsAPI()
 
@@ -124,7 +122,7 @@ open class GalaxyNovelsAPI : MainAPI() {
     }
 
     override suspend fun loadHtml(url: String): String? {
-        val document = app.get(url).document
+        val document = app.get(url, headers = cloudflareHeaders(waitSelector = "article.wor-chapter-content, .wor-chapter-text, .entry-content, div.wor-reader-text-surface")).document
         val content = document.selectFirst("article.wor-chapter-content, .wor-chapter-text, .entry-content, div.wor-reader-text-surface")
         content?.select("script, style, .ads, .adsbygoogle, iframe")?.remove()
         return content?.html()?.replace("galaxynovels.com", "", true)
@@ -140,10 +138,6 @@ open class GalaxyNovelsAPI : MainAPI() {
         @JsonProperty("title") val title: String? = null,
         @JsonProperty("date_iso") val dateIso: String? = null,
         @JsonProperty("url") val url: String? = null
-    )
-
-    data class ChapterContentResponseJson(
-        @JsonProperty("data") val data: ChapterDataJson? = null
     )
 
     data class ChapterDataJson(
