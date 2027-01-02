@@ -37,6 +37,7 @@ import com.lagradost.quicknovel.providers.LightNovelTranslationsProvider
 import com.lagradost.quicknovel.providers.LnMTLProvider
 import com.lagradost.quicknovel.providers.LuxonScansProvider
 import com.lagradost.quicknovel.providers.MeioNovelProvider
+import com.lagradost.quicknovel.providers.MisoNovelProvider
 import com.lagradost.quicknovel.providers.MtlNovelProvider
 import com.lagradost.quicknovel.providers.NoBadNovelProvider
 import com.lagradost.quicknovel.providers.NovLoveProvider
@@ -121,6 +122,7 @@ class Apis {
             LnMTLProvider,
             LuxonScansProvider,
             //MeioNovelProvider,
+            MisoNovelProvider,
             //MNovelFreeProvider(), // same as NovelFullVipProvider
             MtlNovelProvider,
             NoBadNovelProvider,
